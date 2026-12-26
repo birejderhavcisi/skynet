@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowLeft, CheckCircle2, Lock } from 'lucide-react';
-import { ASSETS } from '../data/seed';
+import heroMagentaImg from '../assets/images/join_hero_magenta_1798146570038.jpg';
 import type { ProfileState, Room } from '../types';
 import { SafeImage } from '../components/SkyNetLogo';
 import { validateRoomJoinCode } from '../utils/chatLogic';
@@ -43,7 +43,7 @@ export function JoinRoomView({
       {/* Hero Visual Area */}
       <div className="relative h-72 sm:h-80 lg:h-screen lg:w-1/2 shrink-0 overflow-hidden">
         <SafeImage
-          src={ASSETS.heroMagenta}
+          src={heroMagentaImg}
           alt="İstanbul gece neon panoraması"
           fallbackLabel={room.tag}
           className="w-full h-full object-cover"

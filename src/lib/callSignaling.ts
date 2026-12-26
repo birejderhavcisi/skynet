@@ -261,3 +261,54 @@ export function subscribeCallCandidates(
     }
   );
 }
+
+export function subscribeCallHistory(
+  myUid: string,
+  onHistory: (calls: CallSessionRecord[]) => void
+): () => void {
+  let outgoing: CallSessionRecord[] = [];
+  let incoming: CallSessionRecord[] = [];
+
+  const emitMerged = () => {
+    const map = new Map<string, CallSessionRecord>();
+    outgoing.forEach((c) => map.set(c.id, c));
+    incoming.forEach((c) => map.set(c.id, c));
+    const merged = Array.from(map.values()).sort(
+      (a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0)
+    );
+    onHistory(merged.slice(0, 60));
+  };
+
+  const qOut = query(
+    collection(db, 'calls'),
+    where('callerId', '==', myUid),
+    limit(40)
+  );
+  const qIn = query(
+    collection(db, 'calls'),
+    where('calleeId', '==', myUid),
+    limit(40)
+  );
+
+  const unsubOut = onSnapshot(
+    qOut,
+    (snap) => {
+      outgoing = snap.docs.map((d) => mapCallDoc(d.id, d.data() as Record<string, unknown>));
+      emitMerged();
+    },
+    (err) => console.warn('Call history (out) warning:', err)
+  );
+  const unsubIn = onSnapshot(
+    qIn,
+    (snap) => {
+      incoming = snap.docs.map((d) => mapCallDoc(d.id, d.data() as Record<string, unknown>));
+      emitMerged();
+    },
+    (err) => console.warn('Call history (in) warning:', err)
+  );
+
+  return () => {
+    unsubOut();
+    unsubIn();
+  };
+}

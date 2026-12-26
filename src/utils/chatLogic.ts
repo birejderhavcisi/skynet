@@ -208,3 +208,141 @@ export function computeDmReadStatus(params: {
   if (!params.lastMessageAtMs || !params.peerLastReadMs) return 'sent';
   return params.peerLastReadMs >= params.lastMessageAtMs ? 'read' : 'sent';
 }
+
+export const DISAPPEARING_OPTIONS: { seconds: number; label: string; shortLabel: string }[] = [
+  { seconds: 0, label: 'Kapalı', shortLabel: '' },
+  { seconds: 3600, label: '1 saat', shortLabel: '1 sa' },
+  { seconds: 86400, label: '24 saat', shortLabel: '24 sa' },
+  { seconds: 604800, label: '7 gün', shortLabel: '7 gün' },
+];
+
+/**
+ * Returns true if a message has an expiration timestamp in the past.
+ */
+export function isMessageExpired(expiresAtMs: number | undefined, nowMs = Date.now()): boolean {
+  if (typeof expiresAtMs !== 'number' || !Number.isFinite(expiresAtMs) || expiresAtMs <= 0) {
+    return false;
+  }
+  return expiresAtMs <= nowMs;
+}
+
+/**
+ * Returns a concise Turkish label for a disappearing-message timer duration in seconds.
+ */
+export function formatDisappearingLabel(seconds: number | undefined): string {
+  if (!seconds || seconds <= 0) return 'Kapalı';
+  if (seconds < 3600) return `${Math.max(1, Math.round(seconds / 60))} dk`;
+  if (seconds <= 86400) return `${Math.round(seconds / 3600)} saat`;
+  return `${Math.round(seconds / 86400)} gün`;
+}
+
+/**
+ * Validates and normalizes a permanent username handle chosen during onboarding.
+ */
+export function normalizeDesiredHandle(raw: string): { ok: true; handle: string } | { ok: false; error: string } {
+  const stripped = raw.trim().replace(/^@+/, '').toLowerCase();
+  if (!stripped) {
+    return { ok: false, error: 'Kullanıcı adı boş bırakılamaz.' };
+  }
+  const cleaned = stripped.replace(/[^a-z0-9_.-]/g, '');
+  if (cleaned !== stripped) {
+    return { ok: false, error: 'Yalnızca küçük harf, rakam ve _ . - karakterleri kullanılabilir.' };
+  }
+  if (cleaned.length < 3) {
+    return { ok: false, error: 'Kullanıcı adı en az 3 karakter olmalı.' };
+  }
+  if (cleaned.length > 28) {
+    return { ok: false, error: 'Kullanıcı adı en fazla 28 karakter olabilir.' };
+  }
+  return { ok: true, handle: `@${cleaned}` };
+}
+
+export type TextSegment =
+  | { type: 'text'; value: string }
+  | { type: 'link'; value: string; href: string };
+
+const URL_CANDIDATE_REGEX = /((?:https?:\/\/|www\.)[^\s<>"']+)/gi;
+
+function trimTrailingUrlPunctuation(raw: string): { url: string; trailing: string } {
+  let url = raw;
+  let trailing = '';
+  while (url.length > 0) {
+    const ch = url[url.length - 1];
+    if (/[.,!?;:]/.test(ch)) {
+      trailing = ch + trailing;
+      url = url.slice(0, -1);
+      continue;
+    }
+    if (ch === ')' || ch === ']' || ch === '}') {
+      const openCh = ch === ')' ? '(' : ch === ']' ? '[' : '{';
+      const opens = (url.match(new RegExp(`\\${openCh}`, 'g')) || []).length;
+      const closes = (url.match(new RegExp(`\\${ch}`, 'g')) || []).length;
+      if (closes > opens) {
+        trailing = ch + trailing;
+        url = url.slice(0, -1);
+        continue;
+      }
+    }
+    break;
+  }
+  return { url, trailing };
+}
+
+function toSafeHttpHref(rawUrl: string): string | null {
+  const candidate = rawUrl.toLowerCase().startsWith('www.') ? `https://${rawUrl}` : rawUrl;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    if (!parsed.hostname || !parsed.hostname.includes('.')) return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Splits message text into plain text segments and validated http(s) link segments.
+ */
+export function splitTextWithLinks(text: string): TextSegment[] {
+  if (!text) return [];
+  const segments: TextSegment[] = [];
+  const pushText = (val: string) => {
+    if (!val) return;
+    const prev = segments[segments.length - 1];
+    if (prev && prev.type === 'text') {
+      prev.value += val;
+    } else {
+      segments.push({ type: 'text', value: val });
+    }
+  };
+  let lastIndex = 0;
+  URL_CANDIDATE_REGEX.lastIndex = 0;
+
+  let match: RegExpExecArray | null;
+  while ((match = URL_CANDIDATE_REGEX.exec(text)) !== null) {
+    const matchStart = match.index;
+    const rawMatch = match[0];
+
+    if (matchStart > lastIndex) {
+      pushText(text.slice(lastIndex, matchStart));
+    }
+
+    const { url, trailing } = trimTrailingUrlPunctuation(rawMatch);
+    const safeHref = url ? toSafeHttpHref(url) : null;
+    if (safeHref) {
+      segments.push({ type: 'link', value: url, href: safeHref });
+      pushText(trailing);
+    } else {
+      pushText(rawMatch);
+    }
+
+    lastIndex = matchStart + rawMatch.length;
+  }
+
+  if (lastIndex < text.length) {
+    pushText(text.slice(lastIndex));
+  }
+
+  return segments;
+}
+

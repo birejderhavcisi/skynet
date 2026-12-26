@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Mic,
   MicOff,
+  MonitorOff,
+  MonitorUp,
   PhoneOff,
   RefreshCw,
   Video,
@@ -72,10 +74,13 @@ export function CallView({
   const [hasLocalVideo, setHasLocalVideo] = useState(false);
   const [audioBlocked, setAudioBlocked] = useState(false);
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
+  const [screenSharing, setScreenSharing] = useState(false);
 
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const dataChannelRef = useRef<RTCDataChannel | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
+  const screenTrackRef = useRef<MediaStreamTrack | null>(null);
+  const savedCameraTrackRef = useRef<MediaStreamTrack | null>(null);
   const remoteStreamRef = useRef<MediaStream | null>(null);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -448,6 +453,14 @@ export function CallView({
         pcRef.current.oniceconnectionstatechange = null;
         pcRef.current.close();
         pcRef.current = null;
+      }
+      if (screenTrackRef.current) {
+        screenTrackRef.current.stop();
+        screenTrackRef.current = null;
+      }
+      if (savedCameraTrackRef.current) {
+        savedCameraTrackRef.current.stop();
+        savedCameraTrackRef.current = null;
       }
       if (localStreamRef.current) {
         localStreamRef.current.getTracks().forEach((t) => t.stop());
@@ -998,6 +1011,99 @@ export function CallView({
     sendMetaState({ videoEnabled: nextEnabled });
   };
 
+  const stopScreenShare = async () => {
+    const screenTrack = screenTrackRef.current;
+    screenTrackRef.current = null;
+    if (screenTrack) {
+      screenTrack.onended = null;
+      screenTrack.stop();
+    }
+    const camTrack = savedCameraTrackRef.current;
+    savedCameraTrackRef.current = null;
+    const pc = pcRef.current;
+    const sender =
+      pc?.getSenders().find((s) => s.track && s.track.kind === 'video') ??
+      pc?.getTransceivers().find((t) => t.receiver.track.kind === 'video')?.sender;
+    if (sender) {
+      await sender.replaceTrack(camTrack && camTrack.readyState === 'live' ? camTrack : null).catch(() => {});
+    }
+    if (localStreamRef.current) {
+      if (screenTrack) localStreamRef.current.removeTrack(screenTrack);
+      if (camTrack && camTrack.readyState === 'live' && !localStreamRef.current.getTracks().includes(camTrack)) {
+        localStreamRef.current.addTrack(camTrack);
+      }
+      if (localVideoRef.current) {
+        localVideoRef.current.srcObject = localStreamRef.current;
+        void localVideoRef.current.play().catch(() => {});
+      }
+    }
+    setScreenSharing(false);
+    const hasCam = Boolean(camTrack && camTrack.readyState === 'live');
+    setHasLocalVideo(hasCam);
+    if (!hasCam) {
+      setVideoEnabled(false);
+      videoEnabledRef.current = false;
+      sendMetaState({ videoEnabled: false });
+    } else {
+      sendMetaState({ videoEnabled: videoEnabledRef.current });
+    }
+  };
+
+  const toggleScreenShare = async () => {
+    if (screenSharing) {
+      await stopScreenShare();
+      onShowToast('Ekran paylaşımı durduruldu');
+      return;
+    }
+    const mediaDevices = navigator.mediaDevices as MediaDevices & {
+      getDisplayMedia?: (constraints?: DisplayMediaStreamOptions) => Promise<MediaStream>;
+    };
+    if (!mediaDevices?.getDisplayMedia || !pcRef.current) {
+      onShowToast('Bu cihazda ekran paylaşımı desteklenmiyor');
+      return;
+    }
+    try {
+      const displayStream = await mediaDevices.getDisplayMedia({ video: true, audio: false });
+      const displayTrack = displayStream.getVideoTracks()[0];
+      if (!displayTrack) return;
+
+      const pc = pcRef.current;
+      const existingCamTrack = localStreamRef.current?.getVideoTracks()[0] ?? null;
+      savedCameraTrackRef.current = existingCamTrack;
+      screenTrackRef.current = displayTrack;
+
+      const sender =
+        pc.getSenders().find((s) => s.track && s.track.kind === 'video') ??
+        pc.getTransceivers().find((t) => t.receiver.track.kind === 'video')?.sender;
+      if (sender) {
+        await sender.replaceTrack(displayTrack);
+      } else {
+        pc.addTrack(displayTrack, displayStream);
+      }
+
+      if (!localStreamRef.current) localStreamRef.current = new MediaStream();
+      if (existingCamTrack) localStreamRef.current.removeTrack(existingCamTrack);
+      localStreamRef.current.addTrack(displayTrack);
+      if (localVideoRef.current) {
+        localVideoRef.current.srcObject = localStreamRef.current;
+        void localVideoRef.current.play().catch(() => {});
+      }
+
+      displayTrack.onended = () => {
+        void stopScreenShare();
+      };
+
+      setScreenSharing(true);
+      setHasLocalVideo(true);
+      setVideoEnabled(true);
+      videoEnabledRef.current = true;
+      sendMetaState({ videoEnabled: true });
+      onShowToast('Ekran paylaşımı başladı');
+    } catch {
+      onShowToast('Ekran paylaşımı iptal edildi veya izin verilmedi');
+    }
+  };
+
   const flipCamera = async () => {
     const nextFacing: 'user' | 'environment' = facingMode === 'user' ? 'environment' : 'user';
     if (!navigator.mediaDevices?.getUserMedia || !pcRef.current) {
@@ -1372,6 +1478,7 @@ export function CallView({
                   : 'Ses kapalı'
                 : null,
               mode === 'video' && !videoEnabled ? 'Kamera kapalı' : null,
+              screenSharing ? 'Ekran paylaşılıyor' : null,
             ]
               .filter(Boolean)
               .join(' · ')}
@@ -1408,7 +1515,7 @@ export function CallView({
             )}
           </button>
 
-          {videoEnabled && hasLocalVideo && (
+          {videoEnabled && hasLocalVideo && !screenSharing && (
             <button
               type="button"
               onClick={() => void flipCamera()}
@@ -1418,6 +1525,30 @@ export function CallView({
               <RefreshCw className="w-5 h-5" />
             </button>
           )}
+
+          {typeof navigator !== 'undefined' &&
+            Boolean(
+              (navigator.mediaDevices as MediaDevices & { getDisplayMedia?: unknown })
+                ?.getDisplayMedia
+            ) && (
+              <button
+                type="button"
+                onClick={() => void toggleScreenShare()}
+                aria-label={screenSharing ? 'Ekran paylaşımını durdur' : 'Ekranı paylaş'}
+                title={screenSharing ? 'Ekran paylaşımını durdur' : 'Ekranı paylaş'}
+                className={`w-12 h-12 rounded-full flex items-center justify-center active:scale-95 transition-all cursor-pointer ${
+                  screenSharing
+                    ? 'bg-primary text-white'
+                    : 'bg-white/15 text-white hover:bg-white/25'
+                }`}
+              >
+                {screenSharing ? (
+                  <MonitorOff className="w-5 h-5" />
+                ) : (
+                  <MonitorUp className="w-5 h-5" />
+                )}
+              </button>
+            )}
 
           <button
             type="button"

@@ -1,4 +1,61 @@
+import type { RingtoneId } from '../types';
+
 type AudioContextConstructor = typeof AudioContext;
+
+export interface RingtoneOption {
+  id: RingtoneId;
+  label: string;
+  description: string;
+}
+
+export const RINGTONE_OPTIONS: RingtoneOption[] = [
+  { id: 'melody', label: 'SkyNet Melodi', description: 'Sıcak yükselen çan melodisi' },
+  { id: 'crystal', label: 'Kristal Çan', description: 'Hafif parlak akor serisi' },
+  { id: 'classic', label: 'Klasik Yumuşak', description: 'Dingin çift tonlu zil' },
+];
+
+const RINGTONE_STORAGE_KEY = 'skynet_ringtone_id';
+const CALL_SOUND_STORAGE_KEY = 'skynet_call_sound_enabled';
+
+export function getSavedRingtoneId(): RingtoneId {
+  if (typeof window === 'undefined') return 'melody';
+  try {
+    const raw = window.localStorage.getItem(RINGTONE_STORAGE_KEY);
+    if (raw === 'melody' || raw === 'crystal' || raw === 'classic') return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return 'melody';
+}
+
+export function saveRingtoneId(id: RingtoneId): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(RINGTONE_STORAGE_KEY, id);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function isCallSoundEnabled(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const raw = window.localStorage.getItem(CALL_SOUND_STORAGE_KEY);
+    if (raw === 'false') return false;
+  } catch {
+    // ignore storage errors
+  }
+  return true;
+}
+
+export function setCallSoundEnabled(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(CALL_SOUND_STORAGE_KEY, enabled ? 'true' : 'false');
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function getAudioContextConstructor(): AudioContextConstructor | null {
   if (typeof window === 'undefined') return null;
@@ -13,13 +70,108 @@ interface RingHandle {
   stop: () => void;
 }
 
+function getNotesForRingtone(id: RingtoneId): [number, number, number, number][] {
+  switch (id) {
+    case 'crystal':
+      return [
+        [783.99, 0.0, 0.28, 0.52],  // G5
+        [1046.5, 0.12, 0.30, 0.56], // C6
+        [1318.5, 0.24, 0.38, 0.52], // E6
+        [1174.66, 0.50, 0.32, 0.44], // D6
+        [1046.5, 0.66, 0.46, 0.5],  // C6
+      ];
+    case 'classic':
+      return [
+        [440.0, 0.0, 0.42, 0.56],  // A4
+        [554.37, 0.0, 0.42, 0.34], // C#5
+        [440.0, 0.54, 0.46, 0.56], // A4
+        [554.37, 0.54, 0.46, 0.34], // C#5
+      ];
+    case 'melody':
+    default:
+      return [
+        [523.25, 0.0, 0.34, 0.62],  // C5
+        [659.25, 0.14, 0.36, 0.68], // E5
+        [783.99, 0.28, 0.38, 0.72], // G5
+        [987.77, 0.42, 0.48, 0.66], // B5
+        [783.99, 0.74, 0.30, 0.48], // G5
+        [659.25, 0.88, 0.46, 0.56], // E5
+      ];
+  }
+}
+
 /**
- * Plays a warm, modern ascending glass-chime ringtone in a smooth loop
- * for incoming calls. Works fully offline via Web Audio API.
+ * Plays a single preview phrase of the chosen ringtone.
  */
-export function startIncomingRingtone(): RingHandle {
+export function previewRingtone(id: RingtoneId): void {
   const AudioCtx = getAudioContextConstructor();
-  if (!AudioCtx) {
+  if (!AudioCtx) return;
+  try {
+    const ctx = new AudioCtx();
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = id === 'crystal' ? 3600 : 2600;
+    filter.Q.value = 0.8;
+
+    const master = ctx.createGain();
+    master.gain.value = 0.32;
+    master.connect(filter);
+    filter.connect(ctx.destination);
+
+    const notes = getNotesForRingtone(id);
+    for (const [freq, offset, dur, peakGain] of notes) {
+      const startAt = ctx.currentTime + offset;
+      const stopAt = startAt + dur + 0.08;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, startAt);
+
+      const shimmer = ctx.createOscillator();
+      shimmer.type = 'triangle';
+      shimmer.frequency.setValueAtTime(freq * 2, startAt);
+
+      const noteGain = ctx.createGain();
+      noteGain.gain.setValueAtTime(0.0001, startAt);
+      noteGain.gain.exponentialRampToValueAtTime(peakGain, startAt + 0.018);
+      noteGain.gain.exponentialRampToValueAtTime(peakGain * 0.42, startAt + dur * 0.45);
+      noteGain.gain.exponentialRampToValueAtTime(0.0001, stopAt);
+
+      const shimmerGain = ctx.createGain();
+      shimmerGain.gain.setValueAtTime(0.0001, startAt);
+      shimmerGain.gain.exponentialRampToValueAtTime(peakGain * 0.16, startAt + 0.015);
+      shimmerGain.gain.exponentialRampToValueAtTime(0.0001, startAt + dur * 0.65);
+
+      osc.connect(noteGain);
+      shimmer.connect(shimmerGain);
+      shimmerGain.connect(noteGain);
+      noteGain.connect(master);
+
+      osc.start(startAt);
+      shimmer.start(startAt);
+      osc.stop(stopAt + 0.02);
+      shimmer.stop(stopAt + 0.02);
+    }
+
+    window.setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 1800);
+  } catch {
+    // ignore autoplay restriction
+  }
+}
+
+/**
+ * Plays a warm, modern looping ringtone for incoming calls.
+ * Respects ringtone selection and call-sound mute preference.
+ */
+export function startIncomingRingtone(
+  ringtoneId?: RingtoneId,
+  enabled?: boolean
+): RingHandle {
+  const soundEnabled = enabled ?? isCallSoundEnabled();
+  const chosenId = ringtoneId ?? getSavedRingtoneId();
+  const AudioCtx = getAudioContextConstructor();
+  if (!AudioCtx || !soundEnabled) {
     return { stop: () => {} };
   }
 
@@ -36,7 +188,7 @@ export function startIncomingRingtone(): RingHandle {
         ctx = new AudioCtx();
         const filter = ctx.createBiquadFilter();
         filter.type = 'lowpass';
-        filter.frequency.value = 2600;
+        filter.frequency.value = chosenId === 'crystal' ? 3600 : 2600;
         filter.Q.value = 0.8;
 
         master = ctx.createGain();
@@ -64,12 +216,10 @@ export function startIncomingRingtone(): RingHandle {
     const startAt = audioCtx.currentTime + startOffset;
     const stopAt = startAt + duration + 0.08;
 
-    // Fundamental warm sine
     const osc = audioCtx.createOscillator();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(freq, startAt);
 
-    // Soft harmonic shimmer (triangle one octave higher)
     const shimmer = audioCtx.createOscillator();
     shimmer.type = 'triangle';
     shimmer.frequency.setValueAtTime(freq * 2, startAt);
@@ -106,17 +256,7 @@ export function startIncomingRingtone(): RingHandle {
     const audioCtx = ensureContext();
     if (!audioCtx || !master) return;
 
-    // Melodic Cmaj7/Am9 bell motif (clean, recognizable, warm)
-    const notes: [number, number, number, number][] = [
-      // [freq Hz, offset s, duration s, gain]
-      [523.25, 0.0, 0.34, 0.62],  // C5
-      [659.25, 0.14, 0.36, 0.68], // E5
-      [783.99, 0.28, 0.38, 0.72], // G5
-      [987.77, 0.42, 0.48, 0.66], // B5
-      [783.99, 0.74, 0.30, 0.48], // G5 (soft echo)
-      [659.25, 0.88, 0.46, 0.56], // E5 (resolve)
-    ];
-
+    const notes = getNotesForRingtone(chosenId);
     for (const [freq, offset, dur, gain] of notes) {
       playNote(audioCtx, master, freq, offset, dur, gain);
     }
@@ -128,7 +268,6 @@ export function startIncomingRingtone(): RingHandle {
     }
   };
 
-  // Unlock automatically on first user gesture if browser blocked autoplay
   const unlock = () => {
     if (stopped) return;
     if (ctx && ctx.state === 'suspended') {
@@ -212,7 +351,6 @@ export function startOutgoingRingback(): RingHandle {
       gain.gain.setValueAtTime(0.08, now + 0.92);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.05);
 
-      // Soft modern European-style dual tone (425 Hz + quiet fifth shimmer)
       const oscA = ctx.createOscillator();
       oscA.type = 'sine';
       oscA.frequency.setValueAtTime(425, now);

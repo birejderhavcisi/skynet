@@ -32,6 +32,65 @@
   --radius-lg: 28px;
 }
 
+:root[data-accent='cyan'] {
+  --color-primary: #00d4ff;
+  --color-primary-hover: #00b4d8;
+}
+
+:root[data-accent='emerald'] {
+  --color-primary: #10e890;
+  --color-primary-hover: #0cc87a;
+}
+
+:root[data-accent='amber'] {
+  --color-primary: #ffba08;
+  --color-primary-hover: #e0a100;
+}
+
+:root[data-accent='violet'] {
+  --color-primary: #a855f7;
+  --color-primary-hover: #9333ea;
+}
+
+.chat-wallpaper-night {
+  background-color: #020305;
+}
+
+.chat-wallpaper-grid {
+  background-color: #020305;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.chat-wallpaper-stars {
+  background-color: #020305;
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.09) 1px, transparent 1px),
+    radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+  background-size: 32px 32px, 18px 18px;
+  background-position: 0 0, 9px 9px;
+}
+
+.chat-wallpaper-aurora {
+  background-color: #020305;
+  background-image:
+    radial-gradient(ellipse 70% 45% at 15% 10%, color-mix(in srgb, var(--color-primary) 16%, transparent), transparent 65%),
+    radial-gradient(ellipse 65% 40% at 85% 90%, rgba(255, 218, 7, 0.09), transparent 65%);
+}
+
+.chat-wallpaper-carbon {
+  background-color: #020305;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.02),
+    rgba(255, 255, 255, 0.02) 2px,
+    transparent 2px,
+    transparent 10px
+  );
+}
+
 @layer base {
   html {
     background-color: #020305;
@@ -56,12 +115,12 @@
   a:focus-visible,
   input:focus-visible,
   textarea:focus-visible {
-    outline: 2px solid #ff0066;
+    outline: 2px solid var(--color-primary);
     outline-offset: 2px;
   }
 
   ::selection {
-    background-color: #ff0066;
+    background-color: var(--color-primary);
     color: #ffffff;
   }
 }

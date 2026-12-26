@@ -22,6 +22,7 @@ import {
 import {
   generateInviteCode,
   getMyReactionsFromMap,
+  isMessageExpired,
   isStoryActive,
 } from '../utils/chatLogic';
 import type {
@@ -31,8 +32,10 @@ import type {
   ChatThreadSummary,
   PinnedMessageSummary,
   ProfileState,
+  RingtoneId,
   Room,
   RouteName,
+  SavedItem,
   StoryItem,
   StoryUser,
   UserStatusOption,
@@ -135,6 +138,21 @@ export interface HydratedCloudProfile {
   pinnedRooms: string[];
 }
 
+export async function checkUserDocExists(uid: string): Promise<boolean> {
+  const publicRef = doc(db, 'users', uid);
+  try {
+    const snap = await getDocFromServer(publicRef);
+    return snap.exists();
+  } catch {
+    try {
+      const snap = await getDoc(publicRef);
+      return snap.exists();
+    } catch {
+      return false;
+    }
+  }
+}
+
 export async function ensureUserDocs(
   user: User,
   fallbackProfile: ProfileState
@@ -226,6 +244,7 @@ export async function ensureUserDocs(
       status: hydratedStatus,
       isPublic: true,
       isOnline: true,
+      hideLastSeen: !fallbackProfile.lastSeenVisible,
       lastSeenAt: serverTimestamp(),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -263,6 +282,9 @@ export async function ensureUserDocs(
   let notificationsEnabled = fallbackProfile.notificationsEnabled;
   let roomInvitesEnabled = fallbackProfile.roomInvitesEnabled;
   let readReceiptsEnabled = fallbackProfile.readReceiptsEnabled;
+  let lastSeenVisible = fallbackProfile.lastSeenVisible;
+  let callSoundEnabled = fallbackProfile.callSoundEnabled;
+  let ringtoneId: RingtoneId = fallbackProfile.ringtoneId || 'melody';
   let blockedUsers = fallbackProfile.blockedUsers.slice(0, 50);
   let pinnedChats: string[] = [];
   let pinnedRooms: string[] = [];
@@ -274,6 +296,11 @@ export async function ensureUserDocs(
     notificationsEnabled = Boolean(s.notificationsEnabled ?? notificationsEnabled);
     roomInvitesEnabled = Boolean(s.roomInvitesEnabled ?? roomInvitesEnabled);
     readReceiptsEnabled = Boolean(s.readReceiptsEnabled ?? readReceiptsEnabled);
+    if (typeof s.lastSeenVisible === 'boolean') lastSeenVisible = s.lastSeenVisible;
+    if (typeof s.callSoundEnabled === 'boolean') callSoundEnabled = s.callSoundEnabled;
+    if (s.ringtoneId === 'melody' || s.ringtoneId === 'crystal' || s.ringtoneId === 'classic') {
+      ringtoneId = s.ringtoneId;
+    }
     blockedUsers = Array.isArray(s.blockedUsers) ? s.blockedUsers.filter((x): x is string => typeof x === 'string').slice(0, 50) : [];
     pinnedChats = Array.isArray(s.pinnedChats) ? s.pinnedChats.filter((x): x is string => typeof x === 'string').slice(0, 50) : [];
     pinnedRooms = Array.isArray(s.pinnedRooms) ? s.pinnedRooms.filter((x): x is string => typeof x === 'string').slice(0, 50) : [];
@@ -295,6 +322,9 @@ export async function ensureUserDocs(
       notificationsEnabled,
       roomInvitesEnabled,
       readReceiptsEnabled,
+      lastSeenVisible,
+      callSoundEnabled,
+      ringtoneId,
       blockedUsers,
       pinnedChats,
       pinnedRooms,
@@ -336,6 +366,9 @@ export async function ensureUserDocs(
       notificationsEnabled,
       roomInvitesEnabled,
       readReceiptsEnabled,
+      lastSeenVisible,
+      callSoundEnabled,
+      ringtoneId,
       blockedUsers,
       mutedChats,
       mutedRooms,
@@ -348,7 +381,9 @@ export async function ensureUserDocs(
 
 export async function saveUserPublicPatch(
   uid: string,
-  patch: Partial<Pick<ProfileState, 'name' | 'bio' | 'avatar' | 'status'>>
+  patch: Partial<Pick<ProfileState, 'name' | 'bio' | 'avatar' | 'status'>> & {
+    hideLastSeen?: boolean;
+  }
 ): Promise<void> {
   const path = `users/${uid}`;
   const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
@@ -360,6 +395,9 @@ export async function saveUserPublicPatch(
   if (patch.avatar !== undefined) payload.avatar = sanitizeAvatarUrl(patch.avatar, '');
   if (patch.status !== undefined && VALID_STATUSES.includes(patch.status)) {
     payload.status = patch.status;
+  }
+  if (typeof patch.hideLastSeen === 'boolean') {
+    payload.hideLastSeen = patch.hideLastSeen;
   }
   if (Object.keys(payload).length <= 1) return;
   try {
@@ -375,6 +413,9 @@ export async function saveUserSettingsPatch(
     notificationsEnabled: boolean;
     roomInvitesEnabled: boolean;
     readReceiptsEnabled: boolean;
+    lastSeenVisible: boolean;
+    callSoundEnabled: boolean;
+    ringtoneId: RingtoneId;
     blockedUsers: string[];
     pinnedChats: string[];
     pinnedRooms: string[];
@@ -388,6 +429,11 @@ export async function saveUserSettingsPatch(
   if (typeof patch.notificationsEnabled === 'boolean') payload.notificationsEnabled = patch.notificationsEnabled;
   if (typeof patch.roomInvitesEnabled === 'boolean') payload.roomInvitesEnabled = patch.roomInvitesEnabled;
   if (typeof patch.readReceiptsEnabled === 'boolean') payload.readReceiptsEnabled = patch.readReceiptsEnabled;
+  if (typeof patch.lastSeenVisible === 'boolean') payload.lastSeenVisible = patch.lastSeenVisible;
+  if (typeof patch.callSoundEnabled === 'boolean') payload.callSoundEnabled = patch.callSoundEnabled;
+  if (patch.ringtoneId === 'melody' || patch.ringtoneId === 'crystal' || patch.ringtoneId === 'classic') {
+    payload.ringtoneId = patch.ringtoneId;
+  }
   if (patch.blockedUsers) payload.blockedUsers = patch.blockedUsers.slice(0, 50);
   if (patch.pinnedChats) payload.pinnedChats = patch.pinnedChats.slice(0, 50);
   if (patch.pinnedRooms) payload.pinnedRooms = patch.pinnedRooms.slice(0, 50);
@@ -412,6 +458,7 @@ export interface PublicUserRecord {
   bio: string;
   status: UserStatusOption;
   isOnline: boolean;
+  hideLastSeen?: boolean;
   lastSeenMs: number;
 }
 
@@ -467,6 +514,7 @@ function mapDocToPublicUser(docId: string, data: Record<string, unknown>): Publi
       ? (data.status as UserStatusOption)
       : 'Çevrimiçi',
     isOnline: Boolean(data.isOnline),
+    hideLastSeen: Boolean(data.hideLastSeen),
     lastSeenMs,
   };
 }
@@ -541,6 +589,9 @@ function mapDocToRoom(
   const memberIds = Array.isArray(data.memberIds)
     ? data.memberIds.filter((x): x is string => typeof x === 'string')
     : undefined;
+  const moderatorIds = Array.isArray(data.moderatorIds)
+    ? data.moderatorIds.filter((x): x is string => typeof x === 'string')
+    : undefined;
   const lastMessageAtMs =
     data.lastMessageAt instanceof Timestamp
       ? data.lastMessageAt.toMillis()
@@ -564,6 +615,7 @@ function mapDocToRoom(
     ownerId,
     inviteCode: typeof data.inviteCode === 'string' ? data.inviteCode : undefined,
     memberIds,
+    moderatorIds,
     pinnedMessage: parsePinnedMessage(data.pinnedMessage),
     pinned: pinnedRoomIds.includes(id),
     joined,
@@ -1004,6 +1056,201 @@ export async function leaveRoomDoc(user: User, room: Room): Promise<void> {
   }
 }
 
+export async function removeMemberFromRoomDoc(room: Room, memberUid: string): Promise<void> {
+  const roomId = sanitizeId(room.id);
+  const safeMemberUid = sanitizeId(memberUid);
+  const memberPath = `rooms/${roomId}/members/${safeMemberUid}`;
+  try {
+    await deleteDoc(doc(db, 'rooms', roomId, 'members', safeMemberUid));
+    await updateDoc(doc(db, 'rooms', roomId), {
+      memberIds: arrayRemove(safeMemberUid),
+      activeCount: Math.max(1, room.activeCount - 1),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, memberPath);
+  }
+}
+
+export async function regenerateRoomInviteCodeDoc(user: User, room: Room): Promise<string> {
+  const roomId = sanitizeId(room.id);
+  const oldCode = room.inviteCode?.trim().toUpperCase();
+  let newCode = generateInviteCode().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  if (oldCode && newCode === oldCode) {
+    newCode = generateInviteCode(Date.now() % 1000 / 1000 + 0.13).toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  }
+  const path = `rooms/${roomId}`;
+  try {
+    await setDoc(doc(db, 'roomInvites', newCode), {
+      code: newCode,
+      roomId,
+      roomTag: clampString(room.tag, 40) || `#${roomId}`,
+      privacy: room.privacy,
+      ownerId: user.uid,
+      createdAt: serverTimestamp(),
+    });
+    await updateDoc(doc(db, 'rooms', roomId), {
+      inviteCode: newCode,
+      updatedAt: serverTimestamp(),
+    });
+    if (oldCode && oldCode !== newCode) {
+      await deleteDoc(doc(db, 'roomInvites', sanitizeId(oldCode))).catch(() => {});
+    }
+    return newCode;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateRoomDetailsDoc(
+  user: User,
+  room: Room,
+  patch: {
+    tag?: string;
+    description?: string;
+    icon?: Room['icon'];
+    privacy?: 'public' | 'private';
+  },
+  isOwner: boolean
+): Promise<{ inviteCode?: string }> {
+  const roomId = sanitizeId(room.id);
+  const path = `rooms/${roomId}`;
+  const updateData: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+  let nextInviteCode: string | undefined;
+
+  if (typeof patch.tag === 'string') {
+    const rawTag = patch.tag.trim();
+    const formatted = rawTag.startsWith('#') ? rawTag : `#${rawTag}`;
+    if (formatted.length >= 2) updateData.tag = clampString(formatted, 40);
+  }
+  if (typeof patch.description === 'string') {
+    updateData.description = clampString(patch.description, 160);
+  }
+  if (patch.icon) {
+    updateData.icon = patch.icon;
+  }
+  if (isOwner && patch.privacy && patch.privacy !== room.privacy) {
+    updateData.privacy = patch.privacy;
+    if (patch.privacy === 'private') {
+      const code = (room.inviteCode?.trim() || generateInviteCode())
+        .toUpperCase()
+        .replace(/[^A-Z0-9_-]/g, '');
+      updateData.inviteCode = code;
+      nextInviteCode = code;
+      await setDoc(doc(db, 'roomInvites', code), {
+        code,
+        roomId,
+        roomTag: clampString((updateData.tag as string) || room.tag, 40) || `#${roomId}`,
+        privacy: 'private',
+        ownerId: user.uid,
+        createdAt: serverTimestamp(),
+      });
+    } else if (room.inviteCode) {
+      await setDoc(doc(db, 'roomInvites', sanitizeId(room.inviteCode.toUpperCase())), {
+        code: sanitizeId(room.inviteCode.toUpperCase()),
+        roomId,
+        roomTag: clampString((updateData.tag as string) || room.tag, 40) || `#${roomId}`,
+        privacy: 'public',
+        ownerId: user.uid,
+        createdAt: serverTimestamp(),
+      }).catch(() => {});
+    }
+  }
+
+  try {
+    await updateDoc(doc(db, 'rooms', roomId), updateData);
+    return { inviteCode: nextInviteCode };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function toggleRoomModeratorDoc(
+  room: Room,
+  memberUid: string
+): Promise<string[]> {
+  const roomId = sanitizeId(room.id);
+  const safeUid = sanitizeId(memberUid);
+  const current = Array.isArray(room.moderatorIds) ? room.moderatorIds : [];
+  const exists = current.includes(safeUid);
+  const next = exists
+    ? current.filter((id) => id !== safeUid)
+    : Array.from(new Set([...current, safeUid])).slice(0, 20);
+  try {
+    await updateDoc(doc(db, 'rooms', roomId), {
+      moderatorIds: next,
+      updatedAt: serverTimestamp(),
+    });
+    return next;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `rooms/${roomId}`);
+  }
+}
+
+export async function transferRoomOwnershipDoc(
+  room: Room,
+  newOwnerUid: string
+): Promise<void> {
+  const roomId = sanitizeId(room.id);
+  const safeNewOwner = sanitizeId(newOwnerUid);
+  const prevOwner = room.ownerId;
+  const currentMods = Array.isArray(room.moderatorIds) ? room.moderatorIds : [];
+  const nextMods = Array.from(
+    new Set([...currentMods.filter((id) => id !== safeNewOwner), ...(prevOwner ? [prevOwner] : [])])
+  ).slice(0, 20);
+  try {
+    await updateDoc(doc(db, 'rooms', roomId), {
+      ownerId: safeNewOwner,
+      moderatorIds: nextMods,
+      updatedAt: serverTimestamp(),
+    });
+    if (room.inviteCode) {
+      const safeCode = sanitizeId(room.inviteCode.toUpperCase());
+      await setDoc(doc(db, 'roomInvites', safeCode), {
+        code: safeCode,
+        roomId,
+        roomTag: clampString(room.tag, 40) || `#${roomId}`,
+        privacy: room.privacy,
+        ownerId: safeNewOwner,
+        createdAt: serverTimestamp(),
+      }).catch(() => {});
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `rooms/${roomId}`);
+  }
+}
+
+export async function inviteUsersToRoomDoc(
+  senderUid: string,
+  senderName: string,
+  senderAvatar: string | undefined,
+  room: Room,
+  targetUids: string[]
+): Promise<void> {
+  const uniqueTargets = Array.from(new Set(targetUids)).filter(
+    (uid) => uid && uid !== senderUid
+  );
+  const safeCode = room.inviteCode ? ` (Kod: ${room.inviteCode})` : '';
+  await Promise.all(
+    uniqueTargets.slice(0, 25).map((targetUid) =>
+      createNotificationDoc(targetUid, {
+        id: `inv-${room.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: clampString(
+          `${senderName} seni ${room.tag} odasına davet etti${room.privacy === 'private' ? safeCode : ''}`,
+          155
+        ),
+        type: 'invite',
+        avatar: senderAvatar,
+        fromUid: senderUid,
+        targetRoute: room.privacy === 'private' ? 'join-room' : 'room-thread',
+        targetId: room.id,
+      })
+    )
+  );
+}
+
 function parseReactionUsers(raw: unknown): Record<string, string[]> | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const out: Record<string, string[]> = {};
@@ -1060,6 +1307,9 @@ function mapDocToChatMessage(id: string, data: Record<string, unknown>, myUid: s
         ? { author: data.quoteAuthor, text: data.quoteText }
         : undefined,
     edited: Boolean(data.edited),
+    forwarded: Boolean(data.forwarded),
+    forwardedFrom: typeof data.forwardedFrom === 'string' ? data.forwardedFrom : undefined,
+    expiresAtMs: typeof data.expiresAtMs === 'number' && Number.isFinite(data.expiresAtMs) ? data.expiresAtMs : undefined,
     reactions:
       data.reactions && typeof data.reactions === 'object'
         ? (data.reactions as Record<string, number>)
@@ -1088,10 +1338,16 @@ export function subscribeRoomMessages(
   return onSnapshot(
     q,
     (snapshot) => {
+      const nowMs = Date.now();
       const msgs = snapshot.docs
         .filter((d) => {
-          const deletedFor = d.data().deletedFor;
-          return !(Array.isArray(deletedFor) && deletedFor.includes(myUid));
+          const data = d.data();
+          const deletedFor = data.deletedFor;
+          if (Array.isArray(deletedFor) && deletedFor.includes(myUid)) return false;
+          if (isMessageExpired(typeof data.expiresAtMs === 'number' ? data.expiresAtMs : undefined, nowMs)) {
+            return false;
+          }
+          return true;
         })
         .map((d) =>
           mapDocToChatMessage(d.id, d.data() as Record<string, unknown>, myUid)
@@ -1136,6 +1392,11 @@ export async function sendRoomMessageDoc(
   if (msg.quote) {
     payload.quoteAuthor = clampString(msg.quote.author, 60);
     payload.quoteText = clampString(msg.quote.text, 200);
+  }
+  if (msg.forwarded) payload.forwarded = true;
+  if (msg.forwardedFrom) payload.forwardedFrom = clampString(msg.forwardedFrom, 60);
+  if (typeof msg.expiresAtMs === 'number' && msg.expiresAtMs > 0) {
+    payload.expiresAtMs = Math.round(msg.expiresAtMs);
   }
   if (msg.pollQuestion) payload.pollQuestion = clampString(msg.pollQuestion, 160);
   if (msg.pollOptions) payload.pollOptions = msg.pollOptions.slice(0, 6);
@@ -1447,6 +1708,7 @@ export interface DmThreadRecord {
   lastMessageAtMs: number;
   peerLastReadMs: number;
   pinnedMessage: PinnedMessageSummary | null;
+  disappearingSeconds: number;
   updatedAtMs: number;
   time: string;
 }
@@ -1518,6 +1780,10 @@ export function subscribeMyDmThreads(
             lastMessageAtMs,
             peerLastReadMs,
             pinnedMessage: parsePinnedMessage(data.pinnedMessage),
+            disappearingSeconds:
+              typeof data.disappearingSeconds === 'number' && Number.isFinite(data.disappearingSeconds)
+                ? Math.max(0, Math.min(604800, Math.round(data.disappearingSeconds)))
+                : 0,
             updatedAtMs,
             time: formatFirestoreTime(data.lastMessageAt || data.updatedAt || data.createdAt),
           };
@@ -1565,6 +1831,23 @@ export async function pinDmMessageDoc(
             authorName: clampString(pinned.authorName, 40) || 'Üye',
           }
         : null,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function setDmDisappearingTimerDoc(
+  threadId: string,
+  seconds: number
+): Promise<void> {
+  const safeThreadId = sanitizeId(threadId);
+  const path = `dmThreads/${safeThreadId}`;
+  const clamped = Math.max(0, Math.min(604800, Math.round(seconds)));
+  try {
+    await updateDoc(doc(db, 'dmThreads', safeThreadId), {
+      disappearingSeconds: clamped,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -1637,10 +1920,16 @@ export function subscribeDmMessages(
   return onSnapshot(
     q,
     (snapshot) => {
+      const nowMs = Date.now();
       const msgs = snapshot.docs
         .filter((d) => {
-          const deletedFor = d.data().deletedFor;
-          return !(Array.isArray(deletedFor) && deletedFor.includes(myUid));
+          const data = d.data();
+          const deletedFor = data.deletedFor;
+          if (Array.isArray(deletedFor) && deletedFor.includes(myUid)) return false;
+          if (isMessageExpired(typeof data.expiresAtMs === 'number' ? data.expiresAtMs : undefined, nowMs)) {
+            return false;
+          }
+          return true;
         })
         .map((d) =>
           mapDocToChatMessage(d.id, d.data() as Record<string, unknown>, myUid)
@@ -1681,6 +1970,11 @@ export async function sendDmMessageDoc(
   if (msg.quote) {
     payload.quoteAuthor = clampString(msg.quote.author, 60);
     payload.quoteText = clampString(msg.quote.text, 200);
+  }
+  if (msg.forwarded) payload.forwarded = true;
+  if (msg.forwardedFrom) payload.forwardedFrom = clampString(msg.forwardedFrom, 60);
+  if (typeof msg.expiresAtMs === 'number' && msg.expiresAtMs > 0) {
+    payload.expiresAtMs = Math.round(msg.expiresAtMs);
   }
   const preview =
     msg.text ||
@@ -2146,3 +2440,88 @@ export function subscribeBlockedByMe(
   );
 }
 
+export function subscribeSavedItems(
+  uid: string,
+  onData: (items: SavedItem[]) => void
+): () => void {
+  const q = query(
+    collection(db, 'users', uid, 'savedItems'),
+    where('ownerId', '==', uid),
+    limit(100)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items: SavedItem[] = snapshot.docs
+        .map((d) => {
+          const data = d.data() as Record<string, unknown>;
+          const createdAtMs =
+            data.createdAt instanceof Timestamp ? data.createdAt.toMillis() : Date.now();
+          const kind: SavedItem['kind'] = data.kind === 'star' ? 'star' : 'note';
+          const sourceType: SavedItem['sourceType'] =
+            data.sourceType === 'dm' || data.sourceType === 'room'
+              ? data.sourceType
+              : undefined;
+          return {
+            id: String(data.id || d.id),
+            ownerId: String(data.ownerId || uid),
+            kind,
+            text: String(data.text || ''),
+            authorName: typeof data.authorName === 'string' ? data.authorName : undefined,
+            sourceType,
+            sourceId: typeof data.sourceId === 'string' ? data.sourceId : undefined,
+            sourceLabel: typeof data.sourceLabel === 'string' ? data.sourceLabel : undefined,
+            messageId: typeof data.messageId === 'string' ? data.messageId : undefined,
+            createdAtMs,
+          };
+        })
+        .sort((a, b) => b.createdAtMs - a.createdAtMs);
+      onData(items);
+    },
+    (error) => {
+      console.warn('SavedItems listener warning:', error);
+    }
+  );
+}
+
+export async function addSavedItemDoc(
+  uid: string,
+  input: {
+    id?: string;
+    kind: 'note' | 'star';
+    text: string;
+    authorName?: string;
+    sourceType?: 'dm' | 'room';
+    sourceId?: string;
+    sourceLabel?: string;
+    messageId?: string;
+  }
+): Promise<string> {
+  const safeId = sanitizeId(
+    input.id ||
+      (input.kind === 'star' && input.messageId
+        ? `star-${input.sourceType || 'm'}-${input.messageId}`
+        : `note-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`)
+  );
+  const text = clampString(input.text, 1000);
+  if (!text) return safeId;
+  const payload: Record<string, unknown> = {
+    id: safeId,
+    ownerId: uid,
+    kind: input.kind,
+    text,
+    createdAt: serverTimestamp(),
+  };
+  if (input.authorName) payload.authorName = clampString(input.authorName, 60);
+  if (input.sourceType) payload.sourceType = input.sourceType;
+  if (input.sourceId) payload.sourceId = sanitizeId(input.sourceId);
+  if (input.sourceLabel) payload.sourceLabel = clampString(input.sourceLabel, 80);
+  if (input.messageId) payload.messageId = sanitizeId(input.messageId);
+  await setDoc(doc(db, 'users', uid, 'savedItems', safeId), payload);
+  return safeId;
+}
+
+export async function deleteSavedItemDoc(uid: string, itemId: string): Promise<void> {
+  const safeId = sanitizeId(itemId);
+  await deleteDoc(doc(db, 'users', uid, 'savedItems', safeId));
+}

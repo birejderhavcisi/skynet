@@ -3,10 +3,14 @@ import {
   Ban,
   Check,
   CheckCheck,
+  ChevronDown,
   ChevronLeft,
+  ChevronUp,
+  Clock,
   Download,
   ExternalLink,
   FileText,
+  Forward,
   Image as ImageIcon,
   MapPin,
   MessageCircle,
@@ -19,6 +23,10 @@ import {
   Plus,
   Search,
   Send,
+  Smile,
+  Square,
+  Star,
+  Timer,
   Trash2,
   User,
   Video,
@@ -31,11 +39,19 @@ import type {
   PinnedMessageSummary,
   RouteName,
 } from '../types';
+import { EmojiPickerPopover } from '../components/EmojiPickerPopover';
 import { HighlightText } from '../components/HighlightText';
+import { RichMessageText } from '../components/RichMessageText';
 import { DeleteConfirmModal, MessageActionSheet } from '../components/MessageActionSheet';
+import { SharedMediaModal } from '../components/modals/SharedMediaModal';
 import { SafeImage } from '../components/SkyNetLogo';
 import { VoiceMessagePlayer } from '../components/VoiceMessagePlayer';
-import { buildLocationMapUrl } from '../utils/chatLogic';
+import { getDraft, setDraft } from '../utils/preferences';
+import {
+  DISAPPEARING_OPTIONS,
+  buildLocationMapUrl,
+  formatDisappearingLabel,
+} from '../utils/chatLogic';
 import {
   MAX_DOC_BYTES,
   MAX_DOC_DATA_CHARS,
@@ -70,6 +86,12 @@ interface ActiveChatViewProps {
   onLoadMoreMessages?: () => void;
   readReceiptsEnabled?: boolean;
   peerLastReadMs?: number;
+  onChangeDisappearingTimer?: (chatId: string, seconds: number) => void;
+  onForwardMessage?: (msg: ChatMessage, sourceLabel: string) => void;
+  starredMessageIds?: Set<string>;
+  onToggleStarMessage?: (msg: ChatMessage, sourceLabel: string) => void;
+  chatWallpaperClass?: string;
+  onDraftChange?: (key: string, value: string) => void;
 }
 
 function nowTime() {
@@ -109,12 +131,24 @@ export function ActiveChatView({
   onLoadMoreMessages,
   readReceiptsEnabled = true,
   peerLastReadMs = 0,
+  onChangeDisappearingTimer,
+  onForwardMessage,
+  starredMessageIds,
+  onToggleStarMessage,
+  chatWallpaperClass = 'chat-wallpaper-night',
+  onDraftChange,
 }: ActiveChatViewProps) {
-  const [text, setText] = useState('');
+  const draftKey = `dm:${chat.id}`;
+  const [text, setText] = useState(() => getDraft(draftKey));
   const [quote, setQuote] = useState<MessageQuote | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchMatchIdx, setSearchMatchIdx] = useState(0);
+  const [mediaOpen, setMediaOpen] = useState(false);
+  const [timerModalOpen, setTimerModalOpen] = useState(false);
   const [trayOpen, setTrayOpen] = useState(false);
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const [pendingVoice, setPendingVoice] = useState<{ audioData: string; duration: string } | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
   const [menuMessage, setMenuMessage] = useState<ChatMessage | null>(null);
@@ -123,6 +157,12 @@ export function ActiveChatView({
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [previewImage, setPreviewImage] = useState<{ url: string; label: string } | null>(null);
+
+  useEffect(() => {
+    setText(getDraft(`dm:${chat.id}`));
+    setPendingVoice(null);
+    setEmojiOpen(false);
+  }, [chat.id]);
 
   const listRef = useRef<HTMLDivElement>(null);
   const headerMenuRef = useRef<HTMLDivElement>(null);
@@ -274,6 +314,9 @@ export function ActiveChatView({
       quote: quote ?? undefined,
     });
     setText('');
+    setDraft(draftKey, '');
+    onDraftChange?.(draftKey, '');
+    setEmojiOpen(false);
     setQuote(null);
     emitTypingStop();
   };
@@ -361,7 +404,28 @@ export function ActiveChatView({
 
   const handleCancelRecording = () => {
     cancelRecording();
+    setPendingVoice(null);
     onShowToast('Ses kaydı iptal edildi');
+  };
+
+  const handleStopToPreview = async () => {
+    const captured = await stopAndCapture();
+    if (!captured) return;
+    setPendingVoice(captured);
+  };
+
+  const handleSendPendingVoice = () => {
+    if (!pendingVoice) return;
+    onSendMessage(chat.id, {
+      id: `dm-voice-${Date.now()}`,
+      sender: 'me',
+      type: 'voice',
+      voiceDuration: pendingVoice.duration,
+      audioData: pendingVoice.audioData,
+      time: nowTime(),
+    });
+    setPendingVoice(null);
+    onShowToast('Sesli mesaj gönderildi');
   };
 
   const handleSendRecording = async () => {
@@ -403,14 +467,31 @@ export function ActiveChatView({
   };
 
   const normalizedSearch = searchQuery.trim().toLowerCase();
-  const visibleMessages = normalizedSearch
-    ? messages.filter(
-        (m) =>
-          (m.text || '').toLowerCase().includes(normalizedSearch) ||
-          (m.docName || '').toLowerCase().includes(normalizedSearch) ||
-          (m.locationTitle || '').toLowerCase().includes(normalizedSearch)
-      )
-    : messages;
+  const matchedIds = normalizedSearch
+    ? messages
+        .filter(
+          (m) =>
+            (m.text || '').toLowerCase().includes(normalizedSearch) ||
+            (m.docName || '').toLowerCase().includes(normalizedSearch) ||
+            (m.locationTitle || '').toLowerCase().includes(normalizedSearch)
+        )
+        .map((m) => m.id)
+    : [];
+  const safeMatchIdx = matchedIds.length > 0 ? searchMatchIdx % matchedIds.length : 0;
+
+  const jumpToSearchMatch = (nextIdx: number) => {
+    if (matchedIds.length === 0) return;
+    const wrapped = (nextIdx + matchedIds.length) % matchedIds.length;
+    setSearchMatchIdx(wrapped);
+    scrollToMessage(matchedIds[wrapped]);
+  };
+
+  useEffect(() => {
+    setSearchMatchIdx(0);
+  }, [searchQuery]);
+
+  const visibleMessages = messages;
+  const disappearingSeconds = chat.disappearingSeconds ?? 0;
 
   const pinnedMessage = chat.pinnedMessage ?? null;
 
@@ -519,6 +600,34 @@ export function ActiveChatView({
                     role="menuitem"
                     onClick={() => {
                       setHeaderMenuOpen(false);
+                      setMediaOpen(true);
+                    }}
+                    className="flex items-center gap-2.5 px-3 py-2.5 rounded-[14px] text-[13px] text-white hover:bg-surface-container-high text-left cursor-pointer"
+                  >
+                    <ImageIcon className="w-4 h-4 text-on-surface-variant" />
+                    <span>Ortak Medya</span>
+                  </button>
+                  {onChangeDisappearingTimer && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setHeaderMenuOpen(false);
+                        setTimerModalOpen(true);
+                      }}
+                      className="flex items-center gap-2.5 px-3 py-2.5 rounded-[14px] text-[13px] text-white hover:bg-surface-container-high text-left cursor-pointer"
+                    >
+                      <Timer className="w-4 h-4 text-highlight-yellow" />
+                      <span className="truncate">
+                        Süreli: {formatDisappearingLabel(disappearingSeconds)}
+                      </span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
                       onNavigate('contact-profile', chat.contactSlug);
                     }}
                     className="flex items-center gap-2.5 px-3 py-2.5 rounded-[14px] text-[13px] text-white hover:bg-surface-container-high text-left cursor-pointer"
@@ -556,20 +665,60 @@ export function ActiveChatView({
                 autoFocus
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && matchedIds.length > 0) {
+                    e.preventDefault();
+                    jumpToSearchMatch(e.shiftKey ? safeMatchIdx - 1 : safeMatchIdx + 1);
+                  }
+                }}
                 placeholder="Mesajlarda ara..."
                 className="w-full rounded-full bg-surface-container border border-outline-variant pl-10 pr-4 py-2 text-[13px] text-white placeholder:text-on-surface-variant focus:outline-none focus:border-primary"
               />
             </div>
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                aria-label="Aramayı temizle"
-                className="w-9 h-9 rounded-full bg-surface-container text-on-surface-variant hover:text-white flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+            {normalizedSearch && (
+              <span className="text-[11px] text-on-surface-variant tabular-nums shrink-0 px-1">
+                {matchedIds.length === 0 ? '0' : `${safeMatchIdx + 1}/${matchedIds.length}`}
+              </span>
             )}
+            {matchedIds.length > 0 && (
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => jumpToSearchMatch(safeMatchIdx - 1)}
+                  aria-label="Önceki sonuç"
+                  className="w-8 h-8 rounded-full bg-surface-container border border-outline-variant text-white flex items-center justify-center hover:border-primary cursor-pointer"
+                >
+                  <ChevronUp className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => jumpToSearchMatch(safeMatchIdx + 1)}
+                  aria-label="Sonraki sonuç"
+                  className="w-8 h-8 rounded-full bg-surface-container border border-outline-variant text-white flex items-center justify-center hover:border-primary cursor-pointer"
+                >
+                  <ChevronDown className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setSearchOpen(false);
+              }}
+              aria-label="Aramayı kapat"
+              className="w-8 h-8 rounded-full bg-surface-container text-on-surface-variant hover:text-white flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Active Disappearing Messages Indicator */}
+        {disappearingSeconds > 0 && (
+          <div className="px-4 sm:px-6 py-1.5 bg-highlight-yellow/10 border-t border-highlight-yellow/25 flex items-center justify-center gap-1.5 text-[11px] text-highlight-yellow">
+            <Timer className="w-3.5 h-3.5 shrink-0" />
+            <span>Süreli mesajlar açık · Yeni mesajlar {formatDisappearingLabel(disappearingSeconds)} sonra kaybolur</span>
           </div>
         )}
 
@@ -604,7 +753,7 @@ export function ActiveChatView({
       {/* Scrollable Message Stream */}
       <div
         ref={listRef}
-        className="flex-1 min-h-0 overflow-y-auto overscroll-contain no-scrollbar px-4 sm:px-6 lg:px-10 py-5 flex flex-col gap-3"
+        className={`flex-1 min-h-0 overflow-y-auto overscroll-contain no-scrollbar px-4 sm:px-6 lg:px-10 py-5 flex flex-col gap-3 ${chatWallpaperClass}`}
       >
         <div className="max-w-3xl w-full mx-auto flex flex-col gap-3">
           {hasMoreMessages && onLoadMoreMessages && !normalizedSearch && (
@@ -843,6 +992,18 @@ export function ActiveChatView({
                             : 'bg-surface-container border-outline-variant text-white rounded-bl-[6px]'
                         }`}
                       >
+                        {msg.forwarded && (
+                          <p
+                            className={`mb-1 flex items-center gap-1 text-[11px] italic ${
+                              isMe ? 'text-white/80' : 'text-on-surface-variant'
+                            }`}
+                          >
+                            <Forward className="w-3 h-3 shrink-0" />
+                            <span>
+                              {msg.forwardedFrom ? `İletildi · ${msg.forwardedFrom}` : 'İletildi'}
+                            </span>
+                          </p>
+                        )}
                         {msg.quote && (
                           <div
                             className={`mb-2 px-3 py-1.5 rounded-[10px] text-[12px] ${
@@ -904,7 +1065,11 @@ export function ActiveChatView({
                           </form>
                         ) : (
                           <p className="whitespace-pre-wrap break-words">
-                            <HighlightText text={msg.text || ''} query={searchQuery} />
+                            <RichMessageText
+                              text={msg.text || ''}
+                              query={searchQuery}
+                              isMe={isMe}
+                            />
                           </p>
                         )}
                       </div>
@@ -961,6 +1126,12 @@ export function ActiveChatView({
                     }`}
                   >
                     {isPinned && <Pin className="w-3 h-3 text-highlight-yellow" />}
+                    {starredMessageIds?.has(msg.id) && (
+                      <Star className="w-3 h-3 text-highlight-yellow fill-highlight-yellow" aria-label="Yıldızlı mesaj" />
+                    )}
+                    {Boolean(msg.expiresAtMs && msg.expiresAtMs > 0) && (
+                      <Clock className="w-3 h-3 text-highlight-yellow/80" aria-label="Süreli mesaj" />
+                    )}
                     <span className="tabular-nums">
                       {msg.time}
                       {msg.edited ? ' · düzenlendi' : ''}
@@ -1103,7 +1274,34 @@ export function ActiveChatView({
             className="hidden"
           />
 
-          {isRecording ? (
+          {pendingVoice ? (
+            <div className="skynet-dropdown-in flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleCancelRecording}
+                aria-label="Kaydı sil"
+                className="w-11 h-11 rounded-full bg-surface-container border border-outline-variant text-on-surface-variant hover:text-primary hover:border-primary flex items-center justify-center shrink-0 active:scale-95 transition-all cursor-pointer"
+              >
+                <Trash2 className="w-[18px] h-[18px]" />
+              </button>
+              <div className="flex-1 min-w-0 rounded-[22px] bg-surface-container border border-primary/40 px-3 py-1.5 overflow-x-auto no-scrollbar">
+                <VoiceMessagePlayer
+                  audioData={pendingVoice.audioData}
+                  duration={pendingVoice.duration}
+                  isMe={false}
+                  onError={onShowToast}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleSendPendingVoice}
+                aria-label="Sesli mesajı gönder"
+                className="w-11 h-11 rounded-full bg-primary hover:bg-primary-hover text-white flex items-center justify-center shrink-0 active:scale-95 transition-all cursor-pointer"
+              >
+                <Send className="w-[18px] h-[18px]" />
+              </button>
+            </div>
+          ) : isRecording ? (
             <div className="skynet-dropdown-in flex items-center gap-2.5">
               <button
                 type="button"
@@ -1129,6 +1327,15 @@ export function ActiveChatView({
               </div>
               <button
                 type="button"
+                onClick={() => void handleStopToPreview()}
+                aria-label="Durdur ve önizle"
+                title="Durdur ve önizle"
+                className="w-11 h-11 rounded-full bg-surface-container border border-outline-variant hover:border-primary text-white flex items-center justify-center shrink-0 active:scale-95 transition-all cursor-pointer"
+              >
+                <Square className="w-4 h-4 fill-current" />
+              </button>
+              <button
+                type="button"
                 onClick={() => void handleSendRecording()}
                 aria-label="Sesli mesajı gönder"
                 className="w-11 h-11 rounded-full bg-primary hover:bg-primary-hover text-white flex items-center justify-center shrink-0 active:scale-95 transition-all cursor-pointer"
@@ -1137,61 +1344,97 @@ export function ActiveChatView({
               </button>
             </div>
           ) : (
-            <form onSubmit={submitText} className="flex items-end gap-2">
-              <button
-                type="button"
-                onClick={() => setTrayOpen((v) => !v)}
-                aria-label="Ekler"
-                className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition-all cursor-pointer ${
-                  trayOpen
-                    ? 'bg-primary text-white rotate-45'
-                    : 'bg-surface-container border border-outline-variant text-on-surface-variant hover:text-white'
-                }`}
-              >
-                <Plus className="w-5 h-5" />
-              </button>
-
-              <textarea
-                ref={textareaRef}
-                rows={1}
-                value={text}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setText(val);
-                  notifyTyping(val);
-                }}
-                onBlur={emitTypingStop}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    submitText();
-                  }
-                }}
-                placeholder="Mesaj yaz..."
-                className="flex-1 max-h-[120px] resize-none overflow-y-auto no-scrollbar rounded-[22px] bg-surface-container border border-outline-variant px-4 py-3 text-[14px] leading-[20px] text-white placeholder:text-on-surface-variant focus:outline-none focus:border-primary"
-              />
-
-              {text.trim() ? (
-                <button
-                  key="send"
-                  type="submit"
-                  aria-label="Gönder"
-                  className="skynet-send-pop w-11 h-11 rounded-full bg-primary hover:bg-primary-hover text-white flex items-center justify-center shrink-0 active:scale-95 transition-all cursor-pointer"
-                >
-                  <Send className="w-[18px] h-[18px]" />
-                </button>
-              ) : (
-                <button
-                  key="mic"
-                  type="button"
-                  onClick={() => void startRecording()}
-                  aria-label="Sesli mesaj kaydet"
-                  className="skynet-send-pop w-11 h-11 rounded-full bg-surface-container border border-outline-variant text-on-surface-variant hover:text-white hover:border-primary flex items-center justify-center shrink-0 active:scale-95 transition-all cursor-pointer"
-                >
-                  <Mic className="w-[18px] h-[18px]" />
-                </button>
+            <div className="relative">
+              {emojiOpen && (
+                <EmojiPickerPopover
+                  onClose={() => setEmojiOpen(false)}
+                  onSelect={(emoji) => {
+                    const next = text + emoji;
+                    setText(next);
+                    setDraft(draftKey, next);
+                    onDraftChange?.(draftKey, next);
+                    notifyTyping(next);
+                    textareaRef.current?.focus();
+                  }}
+                />
               )}
-            </form>
+              <form onSubmit={submitText} className="flex items-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEmojiOpen(false);
+                    setTrayOpen((v) => !v);
+                  }}
+                  aria-label="Ekler"
+                  className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition-all cursor-pointer ${
+                    trayOpen
+                      ? 'bg-primary text-white rotate-45'
+                      : 'bg-surface-container border border-outline-variant text-on-surface-variant hover:text-white'
+                  }`}
+                >
+                  <Plus className="w-5 h-5" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTrayOpen(false);
+                    setEmojiOpen((v) => !v);
+                  }}
+                  aria-label="Emoji seç"
+                  className={`w-10 h-11 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                    emojiOpen
+                      ? 'bg-primary/20 text-primary border border-primary/50'
+                      : 'bg-surface-container border border-outline-variant text-on-surface-variant hover:text-white'
+                  }`}
+                >
+                  <Smile className="w-5 h-5" />
+                </button>
+
+                <textarea
+                  ref={textareaRef}
+                  rows={1}
+                  value={text}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setText(val);
+                    setDraft(draftKey, val);
+                    onDraftChange?.(draftKey, val);
+                    notifyTyping(val);
+                  }}
+                  onBlur={emitTypingStop}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      submitText();
+                    }
+                  }}
+                  placeholder="Mesaj yaz..."
+                  className="flex-1 max-h-[120px] resize-none overflow-y-auto no-scrollbar rounded-[22px] bg-surface-container border border-outline-variant px-4 py-3 text-[14px] leading-[20px] text-white placeholder:text-on-surface-variant focus:outline-none focus:border-primary"
+                />
+
+                {text.trim() ? (
+                  <button
+                    key="send"
+                    type="submit"
+                    aria-label="Gönder"
+                    className="skynet-send-pop w-11 h-11 rounded-full bg-primary hover:bg-primary-hover text-white flex items-center justify-center shrink-0 active:scale-95 transition-all cursor-pointer"
+                  >
+                    <Send className="w-[18px] h-[18px]" />
+                  </button>
+                ) : (
+                  <button
+                    key="mic"
+                    type="button"
+                    onClick={() => void startRecording()}
+                    aria-label="Sesli mesaj kaydet"
+                    className="skynet-send-pop w-11 h-11 rounded-full bg-surface-container border border-outline-variant text-on-surface-variant hover:text-white hover:border-primary flex items-center justify-center shrink-0 active:scale-95 transition-all cursor-pointer"
+                  >
+                    <Mic className="w-[18px] h-[18px]" />
+                  </button>
+                )}
+              </form>
+            </div>
           )}
           </>
           )}
@@ -1203,6 +1446,7 @@ export function ActiveChatView({
         <MessageActionSheet
           message={menuMessage}
           isPinned={pinnedMessage?.id === menuMessage.id}
+          isStarred={Boolean(starredMessageIds?.has(menuMessage.id))}
           canEdit={menuMessage.sender === 'me' && menuMessage.type === 'text' && Boolean(onEditMessage)}
           canDelete={Boolean(onDeleteMessage || onDeleteMessageForMe)}
           onClose={() => setMenuMessage(null)}
@@ -1225,6 +1469,16 @@ export function ActiveChatView({
               });
             }
           }}
+          onToggleStar={
+            onToggleStarMessage
+              ? () => onToggleStarMessage(menuMessage, chat.name)
+              : undefined
+          }
+          onForward={
+            onForwardMessage
+              ? () => onForwardMessage(menuMessage, menuMessage.sender === 'me' ? 'Sen' : chat.name)
+              : undefined
+          }
           onCopy={() => void handleCopyMessage(menuMessage)}
           onEdit={() => {
             setEditingId(menuMessage.id);
@@ -1232,6 +1486,76 @@ export function ActiveChatView({
           }}
           onRequestDelete={() => setDeleteTarget(menuMessage)}
         />
+      )}
+
+      {/* Shared Media Gallery Modal */}
+      {mediaOpen && (
+        <SharedMediaModal
+          title={chat.name}
+          messages={messages}
+          onClose={() => setMediaOpen(false)}
+          onPreviewImage={(url, label) => {
+            setMediaOpen(false);
+            setPreviewImage({ url, label });
+          }}
+          onShowToast={onShowToast}
+        />
+      )}
+
+      {/* Disappearing Message Timer Modal */}
+      {timerModalOpen && onChangeDisappearingTimer && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Süreli Mesajlar"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setTimerModalOpen(false);
+          }}
+          className="skynet-backdrop-in fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div className="skynet-sheet-up w-full max-w-[360px] rounded-t-[28px] sm:rounded-[28px] bg-surface-elevated border border-outline-variant p-5 flex flex-col gap-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Timer className="w-5 h-5 text-highlight-yellow" />
+                <h2 className="text-[16px] font-semibold text-white">Süreli Mesajlar</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTimerModalOpen(false)}
+                aria-label="Kapat"
+                className="w-8 h-8 rounded-full bg-surface-container border border-outline-variant flex items-center justify-center text-on-surface-variant hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-[12px] text-on-surface-variant leading-relaxed">
+              Açık olduğunda bu sohbette gönderilen yeni mesajlar seçilen süre sonunda otomatik olarak kaybolur.
+            </p>
+            <div className="flex flex-col gap-2">
+              {DISAPPEARING_OPTIONS.map((opt) => {
+                const active = disappearingSeconds === opt.seconds;
+                return (
+                  <button
+                    key={opt.seconds}
+                    type="button"
+                    onClick={() => {
+                      onChangeDisappearingTimer(chat.id, opt.seconds);
+                      setTimerModalOpen(false);
+                    }}
+                    className={`flex items-center justify-between px-4 py-3 rounded-[16px] border text-[13px] font-medium transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-primary/15 border-primary text-white'
+                        : 'bg-surface-container border-outline-variant text-on-surface-variant hover:text-white'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    {active && <Check className="w-4 h-4 text-primary" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Delete Confirmation */}

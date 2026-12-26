@@ -25,6 +25,25 @@ export type UserStatusOption =
   | 'Rahatsız Etme'
   | 'Görünmez';
 
+export type RingtoneId = 'melody' | 'crystal' | 'classic';
+
+export type AccentThemeId = 'magenta' | 'cyan' | 'emerald' | 'amber' | 'violet';
+
+export type ChatWallpaperId = 'night' | 'grid' | 'stars' | 'aurora' | 'carbon';
+
+export interface SavedItem {
+  id: string;
+  ownerId: string;
+  kind: 'note' | 'star';
+  text: string;
+  authorName?: string;
+  sourceType?: 'dm' | 'room';
+  sourceId?: string;
+  sourceLabel?: string;
+  messageId?: string;
+  createdAtMs: number;
+}
+
 export interface StoryItem {
   id: string;
   media: string;
@@ -79,6 +98,7 @@ export interface Room {
   ownerId?: string;
   inviteCode?: string;
   memberIds?: string[];
+  moderatorIds?: string[];
   pinnedMessage?: PinnedMessageSummary | null;
   category: 'popular' | 'interest';
   privacy: 'public' | 'private';
@@ -92,6 +112,7 @@ export interface ChatThreadSummary {
   lastMessage: string;
   lastSenderId?: string;
   pinnedMessage?: PinnedMessageSummary | null;
+  disappearingSeconds?: number;
   time: string;
   unreadCount: number;
   online: boolean;
@@ -137,6 +158,9 @@ export interface ChatMessage {
   liked?: boolean;
   disliked?: boolean;
   edited?: boolean;
+  forwarded?: boolean;
+  forwardedFrom?: string;
+  expiresAtMs?: number;
   reactions?: Record<string, number>;
   reactionUsers?: Record<string, string[]>;
   myReactions?: string[];
@@ -173,6 +197,9 @@ export interface ProfileState {
   notificationsEnabled: boolean;
   roomInvitesEnabled: boolean;
   readReceiptsEnabled: boolean;
+  lastSeenVisible: boolean;
+  callSoundEnabled: boolean;
+  ringtoneId: RingtoneId;
   blockedUsers: string[];
   mutedChats: string[];
   mutedRooms: string[];

@@ -40,6 +40,9 @@
         "isOnline": {
           "type": "boolean"
         },
+        "hideLastSeen": {
+          "type": "boolean"
+        },
         "lastSeenAt": {
           "type": "string",
           "format": "date-time"
@@ -79,6 +82,16 @@
         },
         "readReceiptsEnabled": {
           "type": "boolean"
+        },
+        "lastSeenVisible": {
+          "type": "boolean"
+        },
+        "callSoundEnabled": {
+          "type": "boolean"
+        },
+        "ringtoneId": {
+          "type": "string",
+          "maxLength": 32
         },
         "blockedUsers": {
           "type": "array",
@@ -181,6 +194,10 @@
         "memberIds": {
           "type": "array",
           "description": "Bounded up to 50 member UIDs for membership filtering and private room access."
+        },
+        "moderatorIds": {
+          "type": "array",
+          "description": "Bounded up to 20 moderator UIDs appointed by the room owner."
         },
         "pinnedMessage": {
           "type": "object",
@@ -336,6 +353,16 @@
         "edited": {
           "type": "boolean"
         },
+        "forwarded": {
+          "type": "boolean"
+        },
+        "forwardedFrom": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "expiresAtMs": {
+          "type": "integer"
+        },
         "reactions": {
           "type": "object",
           "description": "Map of emoji to integer count."
@@ -441,6 +468,10 @@
           "type": "object",
           "description": "Optional pinned message summary for this specific DM thread."
         },
+        "disappearingSeconds": {
+          "type": "integer",
+          "description": "Optional disappearing message timer in seconds (0..604800)."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -517,6 +548,16 @@
         },
         "edited": {
           "type": "boolean"
+        },
+        "forwarded": {
+          "type": "boolean"
+        },
+        "forwardedFrom": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "expiresAtMs": {
+          "type": "integer"
         },
         "reactions": {
           "type": "object",
@@ -778,6 +819,24 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["code", "roomId", "roomTag", "privacy", "ownerId", "createdAt"]
+    },
+    "SavedItem": {
+      "title": "SavedItem",
+      "description": "Owner-only starred message snapshot or personal note.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["note", "star"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "authorName": { "type": "string", "maxLength": 60 },
+        "sourceType": { "type": "string", "enum": ["dm", "room"] },
+        "sourceId": { "type": "string", "maxLength": 128 },
+        "sourceLabel": { "type": "string", "maxLength": 80 },
+        "messageId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "kind", "text", "createdAt"]
     }
   },
   "firestore": {
@@ -808,6 +867,10 @@
         "required": ["blockerId", "blockedId", "createdAt"]
       },
       "description": "Mirror record letting a blocked user hide the blocker's profile picture and enabling server-side blocking on DMs, calls, and notifications."
+    },
+    "/users/{userId}/savedItems/{itemId}": {
+      "schema": { "$ref": "#/entities/SavedItem" },
+      "description": "Owner-only starred messages and personal notes."
     },
     "/rooms/{roomId}": {
       "schema": { "$ref": "#/entities/Room" },

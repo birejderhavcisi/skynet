@@ -2,9 +2,12 @@ import { useEffect } from 'react';
 import {
   Copy,
   CornerUpLeft,
+  Forward,
   Pencil,
   Pin,
   PinOff,
+  Star,
+  StarOff,
   Trash2,
   X,
 } from 'lucide-react';
@@ -15,12 +18,15 @@ const QUICK_EMOJIS = ['👍', '❤️', '😂', '🔥', '👏'];
 interface MessageActionSheetProps {
   message: ChatMessage;
   isPinned: boolean;
+  isStarred?: boolean;
   canEdit: boolean;
   canDelete: boolean;
   onClose: () => void;
   onReact: (emoji: string) => void;
   onReply: () => void;
   onPinToggle: () => void;
+  onToggleStar?: () => void;
+  onForward?: () => void;
   onCopy?: () => void;
   onEdit?: () => void;
   onRequestDelete?: () => void;
@@ -29,12 +35,15 @@ interface MessageActionSheetProps {
 export function MessageActionSheet({
   message,
   isPinned,
+  isStarred = false,
   canEdit,
   canDelete,
   onClose,
   onReact,
   onReply,
   onPinToggle,
+  onToggleStar,
+  onForward,
   onCopy,
   onEdit,
   onRequestDelete,
@@ -137,6 +146,43 @@ export function MessageActionSheet({
               </>
             )}
           </button>
+
+          {onToggleStar && (
+            <button
+              type="button"
+              onClick={() => {
+                onToggleStar();
+                onClose();
+              }}
+              className="flex items-center gap-3 px-4 py-3.5 text-[14px] text-white hover:bg-surface-container-high transition-colors text-left cursor-pointer"
+            >
+              {isStarred ? (
+                <>
+                  <StarOff className="w-4 h-4 text-highlight-yellow" />
+                  <span>Yıldızı Kaldır</span>
+                </>
+              ) : (
+                <>
+                  <Star className="w-4 h-4 text-highlight-yellow" />
+                  <span>Yıldızla</span>
+                </>
+              )}
+            </button>
+          )}
+
+          {onForward && (
+            <button
+              type="button"
+              onClick={() => {
+                onForward();
+                onClose();
+              }}
+              className="flex items-center gap-3 px-4 py-3.5 text-[14px] text-white hover:bg-surface-container-high transition-colors text-left cursor-pointer"
+            >
+              <Forward className="w-4 h-4 text-on-surface-variant" />
+              <span>İlet</span>
+            </button>
+          )}
 
           {message.type === 'text' && message.text && onCopy && (
             <button

@@ -117,6 +117,7 @@ export function VoiceMessagePlayer({
   const [isPlaying, setIsPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
   const [currentLabel, setCurrentLabel] = useState<string | null>(null);
+  const [speed, setSpeed] = useState<1 | 1.5 | 2>(1);
   const [waveBars, setWaveBars] = useState<number[]>(() =>
     audioData && waveformCache.has(audioData)
       ? waveformCache.get(audioData)!
@@ -242,7 +243,16 @@ export function VoiceMessagePlayer({
 
       audioRef.current = audio;
     }
+    audioRef.current.playbackRate = speed;
     return audioRef.current;
+  };
+
+  const cycleSpeed = () => {
+    const next: 1 | 1.5 | 2 = speed === 1 ? 1.5 : speed === 1.5 ? 2 : 1;
+    setSpeed(next);
+    if (audioRef.current) {
+      audioRef.current.playbackRate = next;
+    }
   };
 
   const togglePlayback = async () => {
@@ -348,9 +358,25 @@ export function VoiceMessagePlayer({
         })}
       </div>
 
-      <span className="text-[11px] font-medium tabular-nums shrink-0 opacity-90 min-w-[30px] text-right">
-        {currentLabel || duration || (audioData ? '0:01' : 'Yok')}
-      </span>
+      <div className="flex flex-col items-end gap-0.5 shrink-0">
+        <span className="text-[10px] font-medium tabular-nums opacity-90 min-w-[30px] text-right">
+          {currentLabel || duration || (audioData ? '0:01' : 'Yok')}
+        </span>
+        {audioData && (
+          <button
+            type="button"
+            onClick={cycleSpeed}
+            aria-label={`Oynatma hızı: ${speed}x`}
+            className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold tabular-nums leading-none transition-colors cursor-pointer ${
+              isMe
+                ? 'bg-white/20 hover:bg-white/30 text-white'
+                : 'bg-surface-container-high hover:bg-primary/20 text-white border border-outline-variant'
+            }`}
+          >
+            {speed}x
+          </button>
+        )}
+      </div>
     </div>
   );
 }

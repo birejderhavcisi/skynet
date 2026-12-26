@@ -5,20 +5,28 @@ import {
   ChevronUp,
   Cloud,
   ExternalLink,
+  Eye,
   ImagePlus,
   KeyRound,
   Laptop,
   Lock,
   LogOut,
+  Music2,
+  Palette,
   Pencil,
+  Play,
   Shield,
   Smartphone,
   Trash2,
   Users,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import type {
+  AccentThemeId,
   AppNotification,
+  ChatWallpaperId,
   ProfileState,
   RouteName,
   UserStatusOption,
@@ -28,6 +36,8 @@ import { PWAInstallButton } from '../components/PWAUI';
 import { SafeImage } from '../components/SkyNetLogo';
 import { compressImageToDataUrl } from '../utils/image';
 import { isIosSafariNotStandalone } from '../utils/notifications';
+import { RINGTONE_OPTIONS, previewRingtone } from '../utils/ringtone';
+import { ACCENT_THEMES, CHAT_WALLPAPERS } from '../utils/preferences';
 
 interface ProfileViewProps {
   profile: ProfileState;
@@ -51,6 +61,14 @@ interface ProfileViewProps {
   notificationPermission?: 'granted' | 'denied' | 'default' | 'unsupported';
   onRequestNotificationPermission?: () => Promise<void>;
   onSendTestNotification?: () => void;
+  accentTheme?: AccentThemeId;
+  onChangeAccentTheme?: (id: AccentThemeId) => void;
+  chatWallpaper?: ChatWallpaperId;
+  onChangeChatWallpaper?: (id: ChatWallpaperId) => void;
+  mutedChatLabels?: { id: string; label: string }[];
+  mutedRoomLabels?: { id: string; label: string }[];
+  onUnmuteChat?: (id: string) => void;
+  onUnmuteRoom?: (id: string) => void;
 }
 
 const STATUS_OPTIONS: { value: UserStatusOption; dot: string }[] = [
@@ -82,10 +100,19 @@ export function ProfileView({
   notificationPermission = 'default',
   onRequestNotificationPermission,
   onSendTestNotification,
+  accentTheme = 'magenta',
+  onChangeAccentTheme,
+  chatWallpaper = 'night',
+  onChangeChatWallpaper,
+  mutedChatLabels = [],
+  mutedRoomLabels = [],
+  onUnmuteChat,
+  onUnmuteRoom,
 }: ProfileViewProps) {
   const [editOpen, setEditOpen] = useState(false);
   const [signOutOpen, setSignOutOpen] = useState(false);
   const [blockedOpen, setBlockedOpen] = useState(false);
+  const [mutedOpen, setMutedOpen] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -295,6 +322,18 @@ export function ProfileView({
                     desc: 'Mesajları okuduğunda göster',
                     icon: Shield,
                   },
+                  {
+                    key: 'lastSeenVisible',
+                    label: 'Son Görülme Bilgisi',
+                    desc: 'Çevrimiçi ve son görülme saatini paylaş',
+                    icon: Eye,
+                  },
+                  {
+                    key: 'callSoundEnabled',
+                    label: 'Gelen Arama Sesi',
+                    desc: 'Arama geldiğinde zil sesi ve titreşim çal',
+                    icon: profile.callSoundEnabled ? Volume2 : VolumeX,
+                  },
                 ] as const
               ).map((item) => {
                 const Icon = item.icon;
@@ -380,8 +419,144 @@ export function ProfileView({
                   </div>
                 </div>
               )}
+
+              {/* Ringtone Selector */}
+              <div className="px-5 py-4 flex flex-col gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <Music2 className="w-[18px] h-[18px] text-on-surface-variant shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-[14px] font-medium text-white truncate">Arama Zil Sesi</p>
+                    <p className="text-[12px] text-on-surface-variant truncate">
+                      Gelen aramalarda çalacak sesi seç
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-col gap-2">
+                  {RINGTONE_OPTIONS.map((opt) => {
+                    const active = profile.ringtoneId === opt.id;
+                    return (
+                      <div
+                        key={opt.id}
+                        className={`flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-[16px] border transition-colors ${
+                          active
+                            ? 'bg-primary/12 border-primary'
+                            : 'bg-background/60 border-outline-variant'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onUpdateProfile({ ringtoneId: opt.id });
+                            onShowToast(`Zil sesi: ${opt.label}`);
+                          }}
+                          className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+                        >
+                          <span
+                            className={`w-3.5 h-3.5 rounded-full border-2 shrink-0 ${
+                              active ? 'border-primary bg-primary' : 'border-outline'
+                            }`}
+                          />
+                          <div className="min-w-0">
+                            <p className="text-[13px] font-medium text-white truncate">
+                              {opt.label}
+                            </p>
+                            <p className="text-[11px] text-on-surface-variant truncate">
+                              {opt.description}
+                            </p>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => previewRingtone(opt.id)}
+                          aria-label={`${opt.label} zil sesini dinle`}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container-high border border-outline-variant hover:border-primary text-[11px] font-medium text-white shrink-0 cursor-pointer"
+                        >
+                          <Play className="w-3 h-3 text-primary" />
+                          <span>Dinle</span>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           </section>
+
+          {/* Appearance & Chat Theme */}
+          {(onChangeAccentTheme || onChangeChatWallpaper) && (
+            <section className="flex flex-col gap-3">
+              <h3 className="text-[14px] font-semibold text-white px-1 flex items-center gap-2">
+                <Palette className="w-4 h-4 text-primary" />
+                <span>Görünüm & Sohbet Teması</span>
+              </h3>
+              <div className="rounded-[24px] bg-surface-container border border-outline-variant p-5 flex flex-col gap-4">
+                {onChangeAccentTheme && (
+                  <div className="flex flex-col gap-2.5">
+                    <p className="text-[13px] font-medium text-white">Neon Vurgu Rengi</p>
+                    <div className="flex flex-wrap gap-2">
+                      {ACCENT_THEMES.map((theme) => {
+                        const active = accentTheme === theme.id;
+                        return (
+                          <button
+                            key={theme.id}
+                            type="button"
+                            onClick={() => {
+                              onChangeAccentTheme(theme.id);
+                              onShowToast(`Tema: ${theme.label}`);
+                            }}
+                            className={`inline-flex items-center gap-2 px-3 py-2 rounded-full border text-[12px] font-medium transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-surface-container-high border-white text-white'
+                                : 'bg-background/60 border-outline-variant text-on-surface-variant hover:text-white'
+                            }`}
+                          >
+                            <span
+                              className="w-3.5 h-3.5 rounded-full shrink-0"
+                              style={{ backgroundColor: theme.color }}
+                            />
+                            <span>{theme.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {onChangeChatWallpaper && (
+                  <div className="flex flex-col gap-2.5 pt-2 border-t border-outline-variant/60">
+                    <p className="text-[13px] font-medium text-white">Sohbet Arka Planı</p>
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                      {CHAT_WALLPAPERS.map((wp) => {
+                        const active = chatWallpaper === wp.id;
+                        return (
+                          <button
+                            key={wp.id}
+                            type="button"
+                            onClick={() => {
+                              onChangeChatWallpaper(wp.id);
+                              onShowToast(`Arka plan: ${wp.label}`);
+                            }}
+                            className={`flex flex-col items-center gap-1.5 p-2 rounded-[16px] border transition-colors cursor-pointer ${
+                              active
+                                ? 'border-primary bg-primary/10'
+                                : 'border-outline-variant hover:border-outline'
+                            }`}
+                          >
+                            <span
+                              className={`w-full h-10 rounded-[10px] border border-outline-variant/70 ${wp.className}`}
+                            />
+                            <span className="text-[11px] font-medium text-white truncate max-w-full">
+                              {wp.label}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
 
           {/* Privacy & Security */}
           <section className="flex flex-col gap-3">
@@ -433,6 +608,76 @@ export function ProfileView({
                         </button>
                       </div>
                     ))
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Muted Chats & Rooms Management */}
+            <div className="rounded-[24px] bg-surface-container border border-outline-variant overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setMutedOpen((v) => !v)}
+                className="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-surface-container-high/50 transition-colors cursor-pointer"
+              >
+                <div>
+                  <p className="text-[14px] font-medium text-white">
+                    Sessize Alınan Sohbet ve Odalar
+                  </p>
+                  <p className="text-[12px] text-on-surface-variant tabular-nums">
+                    {mutedChatLabels.length + mutedRoomLabels.length} kayıt
+                  </p>
+                </div>
+                {mutedOpen ? (
+                  <ChevronUp className="w-5 h-5 text-on-surface-variant" />
+                ) : (
+                  <ChevronDown className="w-5 h-5 text-on-surface-variant" />
+                )}
+              </button>
+
+              {mutedOpen && (
+                <div className="px-5 pb-4 pt-1 border-t border-outline-variant flex flex-col gap-2">
+                  {mutedChatLabels.length === 0 && mutedRoomLabels.length === 0 ? (
+                    <p className="text-[13px] text-on-surface-variant py-2">
+                      Sessize alınmış sohbet veya oda bulunmuyor.
+                    </p>
+                  ) : (
+                    <>
+                      {mutedChatLabels.map((item) => (
+                        <div key={`dm-${item.id}`} className="flex items-center justify-between py-2 gap-3">
+                          <div className="min-w-0">
+                            <p className="text-[13px] text-white truncate">{item.label}</p>
+                            <p className="text-[11px] text-on-surface-variant">Sohbet</p>
+                          </div>
+                          {onUnmuteChat && (
+                            <button
+                              type="button"
+                              onClick={() => onUnmuteChat(item.id)}
+                              className="px-3 py-1 rounded-full bg-surface-container-high border border-outline-variant hover:border-primary text-[12px] text-white shrink-0 cursor-pointer"
+                            >
+                              Sesi Aç
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                      {mutedRoomLabels.map((item) => (
+                        <div key={`rm-${item.id}`} className="flex items-center justify-between py-2 gap-3">
+                          <div className="min-w-0">
+                            <p className="text-[13px] text-white truncate">{item.label}</p>
+                            <p className="text-[11px] text-on-surface-variant">Oda</p>
+                          </div>
+                          {onUnmuteRoom && (
+                            <button
+                              type="button"
+                              onClick={() => onUnmuteRoom(item.id)}
+                              className="px-3 py-1 rounded-full bg-surface-container-high border border-outline-variant hover:border-primary text-[12px] text-white shrink-0 cursor-pointer"
+                            >
+                              Sesi Aç
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </>
                   )}
                 </div>
               )}

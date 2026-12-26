@@ -5,10 +5,14 @@ import {
   applyPollVote,
   buildLocationMapUrl,
   computeDmReadStatus,
+  formatDisappearingLabel,
   generateInviteCode,
   getMyReactionsFromMap,
+  isMessageExpired,
   isPeerBlocked,
   isStoryActive,
+  normalizeDesiredHandle,
+  splitTextWithLinks,
   toggleUserReaction,
   validateRoomJoinCode,
 } from './chatLogic';
@@ -123,3 +127,57 @@ test('computeDmReadStatus returns read only when peer lastReadAt covers lastMess
     'sent'
   );
 });
+
+test('isMessageExpired filters only messages whose expiry has passed', () => {
+  const now = 1_700_000_000_000;
+  assert.equal(isMessageExpired(undefined, now), false);
+  assert.equal(isMessageExpired(0, now), false);
+  assert.equal(isMessageExpired(now + 1000, now), false);
+  assert.equal(isMessageExpired(now, now), true);
+  assert.equal(isMessageExpired(now - 5000, now), true);
+  assert.equal(formatDisappearingLabel(0), 'Kapalı');
+  assert.equal(formatDisappearingLabel(3600), '1 saat');
+  assert.equal(formatDisappearingLabel(86400), '24 saat');
+  assert.equal(formatDisappearingLabel(604800), '7 gün');
+});
+
+test('normalizeDesiredHandle validates permanent usernames cleanly', () => {
+  assert.deepEqual(normalizeDesiredHandle('@Yavuz_38'), { ok: true, handle: '@yavuz_38' });
+  assert.equal(normalizeDesiredHandle('ab').ok, false);
+  assert.equal(normalizeDesiredHandle('kullanıcı adı').ok, false);
+  assert.equal(normalizeDesiredHandle('').ok, false);
+});
+
+test('splitTextWithLinks parses http(s) and www links cleanly and ignores unsafe schemes', () => {
+  assert.deepEqual(splitTextWithLinks('Selam nasılsın?'), [
+    { type: 'text', value: 'Selam nasılsın?' },
+  ]);
+
+  assert.deepEqual(splitTextWithLinks('Bak: https://example.com/a?x=1, sonra gel.'), [
+    { type: 'text', value: 'Bak: ' },
+    { type: 'link', value: 'https://example.com/a?x=1', href: 'https://example.com/a?x=1' },
+    { type: 'text', value: ', sonra gel.' },
+  ]);
+
+  assert.deepEqual(splitTextWithLinks('Site www.openai.com.'), [
+    { type: 'text', value: 'Site ' },
+    { type: 'link', value: 'www.openai.com', href: 'https://www.openai.com/' },
+    { type: 'text', value: '.' },
+  ]);
+
+  const wiki = splitTextWithLinks('(https://tr.wikipedia.org/wiki/Test_(yaz%C4%B1l%C4%B1m))');
+  assert.deepEqual(wiki, [
+    { type: 'text', value: '(' },
+    {
+      type: 'link',
+      value: 'https://tr.wikipedia.org/wiki/Test_(yaz%C4%B1l%C4%B1m)',
+      href: 'https://tr.wikipedia.org/wiki/Test_(yaz%C4%B1l%C4%B1m)',
+    },
+    { type: 'text', value: ')' },
+  ]);
+
+  assert.deepEqual(splitTextWithLinks('javascript:alert(1) test'), [
+    { type: 'text', value: 'javascript:alert(1) test' },
+  ]);
+});
+
