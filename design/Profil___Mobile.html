@@ -1,0 +1,777 @@
+<!DOCTYPE html><html lang="tr" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Profil — Mobile</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="bce63027fd59dd6e===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#FF0066',
+        'primary-hover': '#D90057',
+        'on-primary': '#1A1A1A',
+        'background': '#020305',
+        'on-background': '#FFFFFF',
+        'surface': '#020305',
+        'surface-elevated': '#0B0D10',
+        'surface-container': '#12141A',
+        'surface-container-high': '#1B1E26',
+        'on-surface': '#FFFFFF',
+        'on-surface-variant': '#B3B5B8',
+        'outline': '#6B7280',
+        'outline-variant': '#1F2229',
+        'outgoing-bubble': '#1B1E26',
+        'on-outgoing-bubble': '#FFFFFF',
+        'incoming-bubble': '#12141A',
+        'on-incoming-bubble': '#F3F4F6',
+        'highlight-yellow': '#FFDA07',
+        'on-highlight-yellow': '#020305',
+        'status-connected': '#22C55E',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '16px',
+        'md': '24px',
+        'lg': '28px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '20px',
+        'panel-pad': '24px',
+      },
+      fontFamily: {
+        'headline': ['"Poppins"', 'sans-serif'],
+        'body': ['"Poppins"', 'sans-serif'],
+        'label': ['"Poppins"', 'sans-serif'],
+      },
+      fontSize: {
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-md': ['16px', { lineHeight: '22px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'message-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'message-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'message-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    html { scroll-behavior: smooth; background-color: #020305; }
+    a, button { -webkit-tap-highlight-color: transparent; }
+    @view-transition { navigation: auto; }
+    @keyframes skynetPageIn {
+      from { opacity: 0.9; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes skynetLoaderOut {
+      0%, 80% { opacity: 1; visibility: visible; transform: scale(1); }
+      100% { opacity: 0; visibility: hidden; transform: scale(1.04); }
+    }
+    #skynet-page-loader {
+      display: none;
+    }
+    #skynet-page-loader.is-active {
+      display: flex;
+      animation: skynetLoaderOut 1800ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    body > div:first-of-type {
+      animation: skynetPageIn 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+  </style>
+</head>
+<body class="bg-background text-on-surface font-body antialiased selection:bg-primary selection:text-on-primary">
+
+  <aside id="skynet-page-loader" aria-hidden="true" class="fixed inset-0 z-[100] bg-background items-center justify-center pointer-events-none">
+    <div class="relative flex items-center justify-center w-20 h-20">
+      <span class="absolute inset-0 rounded-full border-2 border-primary/20 border-t-primary animate-spin"></span>
+      <span class="absolute inset-2 rounded-full bg-primary/10 blur-md"></span>
+      <img src="https://lh3.googleusercontent.com/aida/ALJJyrDIXyEO2YU1mw-ch2xcEnCOKcEvGhIxxUrPpFv22jtmCSOF8OWTMc_4jyZD1Vjhv7sGORB33k1uUBwP5Iyy8clSj0mt7uyY1Xb-R6qyoIJpejWYlKXtqxALRKTnlU-eDSTdGNcSRk_8YHkGBnF_LTKZwFcEZCmoW43lL5dSNt2RKasYoBOs44OKgeqjMX1comzb5cKYIxCoMkbN0ZoI7CCZtbFbSaVhZzoiwGCRgkBFI8o9jcDKnEe-Cd-EIf0" alt class="relative w-10 h-10 object-contain" data-stitch-original-src="8a86c7ac10cfe989===../../images/skynet_logo_minimal.png">
+    </div>
+  </aside>
+  <script>
+    (function () {
+      var loader = document.getElementById('skynet-page-loader');
+      var cameFromNav = false;
+      try {
+        if (window.name === 'skynet_nav') {
+          cameFromNav = true;
+          window.name = '';
+        }
+        if (sessionStorage.getItem('skynet_nav') === '1') {
+          cameFromNav = true;
+          sessionStorage.removeItem('skynet_nav');
+        }
+      } catch (_) {}
+      if (cameFromNav && loader) {
+        loader.classList.add('is-active');
+      }
+      document.addEventListener('click', function (e) {
+        var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+        if (a && a.getAttribute('href') && a.getAttribute('href').charAt(0) !== '#') {
+          try {
+            window.name = 'skynet_nav';
+            sessionStorage.setItem('skynet_nav', '1');
+          } catch (_) {}
+          if (loader) {
+            loader.classList.remove('is-active');
+            void loader.offsetWidth;
+            loader.classList.add('is-active');
+          }
+        }
+      }, true);
+    })();
+  </script>
+
+  <div class="min-h-screen w-full flex flex-col bg-surface-elevated">
+
+    <!-- Top Header Area with Centered Soft White Radial Glow -->
+    <div class="w-full bg-[radial-gradient(ellipse_80%_95%_at_50%_15%,rgba(255,255,255,0.18)_0%,rgba(255,255,255,0.06)_48%,transparent_82%)]">
+      <!-- iOS-style Status Bar -->
+      <div class="flex items-center justify-between px-panel-pad pt-gutter-md pb-gutter-sm">
+        <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface tabular-nums">9:41</span>
+        <div class="flex items-center gap-gutter-xs text-on-surface">
+          <span class="material-symbols-outlined text-body-sm" aria-hidden="true">signal_cellular_alt</span>
+          <span class="material-symbols-outlined text-body-sm" aria-hidden="true">wifi</span>
+          <span class="material-symbols-outlined text-body-sm" aria-hidden="true">battery_full</span>
+        </div>
+      </div>
+
+      <!-- Top Header -->
+      <header class="flex items-center justify-between px-panel-pad pt-gutter-sm pb-gutter-xl">
+        <a href="../mobile-chat-cards/ChatListCards.html" class="inline-flex items-center gap-gutter-sm">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrDIXyEO2YU1mw-ch2xcEnCOKcEvGhIxxUrPpFv22jtmCSOF8OWTMc_4jyZD1Vjhv7sGORB33k1uUBwP5Iyy8clSj0mt7uyY1Xb-R6qyoIJpejWYlKXtqxALRKTnlU-eDSTdGNcSRk_8YHkGBnF_LTKZwFcEZCmoW43lL5dSNt2RKasYoBOs44OKgeqjMX1comzb5cKYIxCoMkbN0ZoI7CCZtbFbSaVhZzoiwGCRgkBFI8o9jcDKnEe-Cd-EIf0" alt="SkyNet logo" class="w-8 h-8 object-contain" data-stitch-original-src="8a86c7ac10cfe989===../../images/skynet_logo_minimal.png">
+          <h1 data-design-text-token="headline-lg" class="font-headline text-headline-lg font-light text-on-surface">SkyNet</h1>
+        </a>
+        <div class="relative">
+          <button id="notif-toggle" type="button" aria-label="Bildirimler" aria-expanded="false" aria-controls="notif-panel" class="relative inline-flex items-center justify-center w-11 h-11 rounded-full bg-surface-container-high/60 border border-outline-variant text-on-surface hover:border-primary active:scale-95 transition-all duration-state-change">
+            <span class="material-symbols-outlined text-body-md" aria-hidden="true">notifications</span>
+            <span id="notif-badge" class="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-primary"></span>
+          </button>
+          <div id="notif-panel" role="dialog" aria-label="Bildirimler" aria-hidden="true" class="absolute right-0 mt-2 w-72 rounded-md bg-surface-container border border-outline-variant shadow-xl p-gutter-md z-30 flex flex-col gap-gutter-sm origin-top-right transition-all duration-200 ease-out opacity-0 scale-95 -translate-y-2 pointer-events-none">
+            <div class="flex items-center justify-between pb-gutter-xs border-b border-outline-variant">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Bildirimler</span>
+              <button id="notif-mark-read" type="button" data-design-text-token="label-sm" class="font-label text-label-sm text-primary hover:text-primary-hover">Okundu işaretle</button>
+            </div>
+            <a href="ActiveChatThread.html" class="flex items-start gap-gutter-sm p-gutter-sm rounded-sm hover:bg-surface-container-high transition-colors duration-state-change">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrAa1zwy00mSr-V6EpxzKzcyf0tib-AYjeLf3G5V4lsnFLWUHU4FC_PZy6FzUM_csdJAxZXyJAT-pS_z-O8cF4_-Zo40E8e0VJBWCCOhAx8x9z8dWyKRmGG-RPBPrXRQ6JtFrE8x6nPh5Chues6PDag7LTIQ4Kl60M92znVxjTtPgT_cGsbJ8eQ1WWde6vhqHJ_3W_KA03OjgcyQ3DXWBsy0e85SvEcyXtY7lJLXrwL5ULdO73ar" alt="Kelly Toy" class="w-8 h-8 rounded-full object-cover shrink-0" data-stitch-original-src="d106166645a84a27===../../images/avatar_kelly.jpg">
+              <div class="min-w-0 flex-1">
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface truncate">Kelly Toy yeni bir fotoğraf gönderdi</p>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">2 dk önce</span>
+              </div>
+              <span class="notif-dot w-2 h-2 rounded-full bg-primary mt-1.5 shrink-0"></span>
+            </a>
+            <a href="RoomChatThread.html" class="flex items-start gap-gutter-sm p-gutter-sm rounded-sm hover:bg-surface-container-high transition-colors duration-state-change">
+              <span class="w-8 h-8 rounded-full bg-surface-container-high border border-outline-variant flex items-center justify-center shrink-0 font-headline text-body-sm text-highlight-yellow">#</span>
+              <div class="min-w-0 flex-1">
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface truncate">#genel odasında yeni duyuru</p>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">14 dk önce</span>
+              </div>
+              <span class="notif-dot w-2 h-2 rounded-full bg-primary mt-1.5 shrink-0"></span>
+            </a>
+            <a href="JoinRoomSheet.html" class="flex items-start gap-gutter-sm p-gutter-sm rounded-sm hover:bg-surface-container-high transition-colors duration-state-change">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrCE2m8vm4-X2dWbGVRmoNMjCnitUBBA2xEx5CNlSWirs0EJed37-MFU_KekJflXAOMDbTa9l6i9CMoHlGoL4BblE8APM4E3ywGC7h0RSUP56WvnKH4DvRtXNWCw8KAUyt9Bvy9AtdSUxDqLOZyRvqguY9Dnv_rZLY-gd800tq1P3K_RQGpqWiGPqITfW_2Bw-CtufkjzB3-EFCPQK9N9Y2rhT8C3sIiYScJdHIcjPO3Mxc-xODxuA" alt="Oliver" class="w-8 h-8 rounded-full object-cover shrink-0" data-stitch-original-src="dfa05e6437eac4cb===../../images/avatar_oliver.jpg">
+              <div class="min-w-0 flex-1">
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface truncate">Oliver seni #müzik odasına davet etti</p>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">1 sa önce</span>
+              </div>
+            </a>
+          </div>
+        </div>
+      </header>
+    </div>
+
+    <!-- Rounded-Top Pure Black Content Sheet -->
+    <div class="flex-1 flex flex-col bg-background rounded-t-lg pt-gutter-xl">
+      <main class="flex-1 overflow-y-auto px-panel-pad pb-24 flex flex-col gap-gutter-xl">
+
+        <!-- Profile Identity Card -->
+        <section aria-labelledby="profile-heading" class="flex flex-col gap-gutter-md">
+          <div class="flex items-center gap-gutter-md p-gutter-lg rounded-md bg-surface-container border border-outline-variant">
+            <span class="relative shrink-0">
+              <img id="profile-avatar-img" src="https://lh3.googleusercontent.com/aida/ALJJyrDKQbOfVVs1jaxyHVDhwYdNvdJaxIkU-PCwUAL2QVsB7YPcTnzTUVQSoA-IJcehyqjNu-8n0ZMJkym8kKoPGwpgDCpq66Q-kB0oLh8vEMYnmhQZ5StcCWgjfJC7ITTsORnwEfASg4_po6-ln6yqghf89FpAJm7W2mmVyHVE9zOAMS2YUCU11zgI4CVrt-0rM0782TiI_5QolJ-qE06IwQKbddOQdIr27ZyEQCE5MCwOLaGmQMQr" alt="Yavuz" class="w-16 h-16 rounded-full object-cover border border-outline-variant" data-stitch-original-src="7d9c21f0fa0ed58d===../../images/avatar_arnova.jpg">
+              <span id="profile-status-dot" class="absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full bg-status-connected border-2 border-surface-container"></span>
+            </span>
+            <div class="flex-1 min-w-0 flex flex-col gap-gutter-xs">
+              <div class="flex items-center gap-gutter-sm">
+                <h2 id="profile-heading" data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface truncate">Yavuz</h2>
+                <span id="profile-status-pill" data-design-text-token="label-sm" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-container-high border border-outline-variant font-label text-label-sm text-on-surface shrink-0">
+                  <span id="profile-status-pill-dot" class="w-2 h-2 rounded-full bg-status-connected"></span>
+                  <span id="profile-status-text">Çevrimiçi</span>
+                </span>
+              </div>
+              <p id="profile-bio-line" data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant truncate">@yavuz · #genel odasında aktif</p>
+            </div>
+            <button id="edit-profile-open" type="button" aria-label="Profili Düzenle" class="w-9 h-9 rounded-full bg-surface-container-high border border-outline-variant text-on-surface-variant hover:text-on-surface hover:border-primary active:scale-95 transition-all flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">edit</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Durum Seçimi -->
+        <section aria-labelledby="status-heading" class="flex flex-col gap-gutter-md">
+          <h2 id="status-heading" data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">Durum</h2>
+          <div class="grid grid-cols-2 gap-gutter-sm" role="radiogroup" aria-label="Durum seçimi">
+            <button type="button" data-status-option="Çevrimiçi" data-status-color="bg-status-connected" aria-checked="true" class="status-btn flex items-center gap-gutter-sm px-gutter-md py-gutter-md rounded-md bg-surface-container-high border border-primary text-on-surface font-label text-label-md active:scale-[0.98] transition-all duration-state-change">
+              <span class="w-2.5 h-2.5 rounded-full bg-status-connected shrink-0"></span>
+              <span class="truncate">Çevrimiçi</span>
+            </button>
+            <button type="button" data-status-option="Meşgul" data-status-color="bg-highlight-yellow" aria-checked="false" class="status-btn flex items-center gap-gutter-sm px-gutter-md py-gutter-md rounded-md bg-surface-container border border-outline-variant text-on-surface-variant hover:border-primary/60 font-label text-label-md active:scale-[0.98] transition-all duration-state-change">
+              <span class="w-2.5 h-2.5 rounded-full bg-highlight-yellow shrink-0"></span>
+              <span class="truncate">Meşgul</span>
+            </button>
+            <button type="button" data-status-option="Rahatsız Etme" data-status-color="bg-primary" aria-checked="false" class="status-btn flex items-center gap-gutter-sm px-gutter-md py-gutter-md rounded-md bg-surface-container border border-outline-variant text-on-surface-variant hover:border-primary/60 font-label text-label-md active:scale-[0.98] transition-all duration-state-change">
+              <span class="w-2.5 h-2.5 rounded-full bg-primary shrink-0"></span>
+              <span class="truncate">Rahatsız Etme</span>
+            </button>
+            <button type="button" data-status-option="Görünmez" data-status-color="bg-outline" aria-checked="false" class="status-btn flex items-center gap-gutter-sm px-gutter-md py-gutter-md rounded-md bg-surface-container border border-outline-variant text-on-surface-variant hover:border-primary/60 font-label text-label-md active:scale-[0.98] transition-all duration-state-change">
+              <span class="w-2.5 h-2.5 rounded-full bg-outline shrink-0"></span>
+              <span class="truncate">Görünmez</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Sohbet & Bildirim Ayarları -->
+        <section aria-labelledby="settings-heading" class="flex flex-col gap-gutter-md">
+          <h2 id="settings-heading" data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">Ayarlar</h2>
+
+          <div class="flex flex-col gap-gutter-sm">
+            <div class="flex items-center justify-between gap-gutter-md p-gutter-md rounded-md bg-surface-container border border-outline-variant">
+              <div class="flex items-center gap-gutter-md min-w-0">
+                <span class="w-10 h-10 rounded-full bg-surface-container-high border border-outline-variant flex items-center justify-center shrink-0 text-on-surface">
+                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">notifications_active</span>
+                </span>
+                <div class="flex flex-col min-w-0">
+                  <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface truncate">Bildirimler</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant truncate">Yeni mesaj ve oda uyarıları</span>
+                </div>
+              </div>
+              <button type="button" role="switch" aria-checked="true" aria-label="Bildirimler" class="toggle-switch relative inline-flex h-6 w-11 shrink-0 items-center rounded-full bg-primary transition-colors duration-state-change">
+                <span class="inline-block h-4 w-4 translate-x-6 rounded-full bg-white transition-transform duration-state-change"></span>
+              </button>
+            </div>
+
+            <div class="flex items-center justify-between gap-gutter-md p-gutter-md rounded-md bg-surface-container border border-outline-variant">
+              <div class="flex items-center gap-gutter-md min-w-0">
+                <span class="w-10 h-10 rounded-full bg-surface-container-high border border-outline-variant flex items-center justify-center shrink-0 text-on-surface">
+                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">group_add</span>
+                </span>
+                <div class="flex flex-col min-w-0">
+                  <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface truncate">Oda Davetleri</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant truncate">Herkesten davet al</span>
+                </div>
+              </div>
+              <button type="button" role="switch" aria-checked="true" aria-label="Oda Davetleri" class="toggle-switch relative inline-flex h-6 w-11 shrink-0 items-center rounded-full bg-primary transition-colors duration-state-change">
+                <span class="inline-block h-4 w-4 translate-x-6 rounded-full bg-white transition-transform duration-state-change"></span>
+              </button>
+            </div>
+
+            <div class="flex items-center justify-between gap-gutter-md p-gutter-md rounded-md bg-surface-container border border-outline-variant">
+              <div class="flex items-center gap-gutter-md min-w-0">
+                <span class="w-10 h-10 rounded-full bg-surface-container-high border border-outline-variant flex items-center justify-center shrink-0 text-on-surface">
+                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">done_all</span>
+                </span>
+                <div class="flex flex-col min-w-0">
+                  <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface truncate">Okundu Bilgisi</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant truncate">Mesajları gördüğünde göster</span>
+                </div>
+              </div>
+              <button type="button" role="switch" aria-checked="false" aria-label="Okundu Bilgisi" class="toggle-switch relative inline-flex h-6 w-11 shrink-0 items-center rounded-full bg-surface-container-high border border-outline-variant transition-colors duration-state-change">
+                <span class="inline-block h-4 w-4 translate-x-1 rounded-full bg-on-surface-variant transition-transform duration-state-change"></span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Privacy & Security: Blocked Users & Active Sessions -->
+        <section aria-label="Gizlilik ve güvenlik" class="flex flex-col gap-gutter-md">
+          <h2 data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant uppercase tracking-wider">Gizlilik &amp; Güvenlik</h2>
+          <div class="flex flex-col gap-gutter-sm">
+            <!-- Blocked Users Card -->
+            <div class="p-gutter-md rounded-md bg-surface-container border border-outline-variant flex flex-col gap-gutter-sm">
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-gutter-sm">
+                  <span class="w-9 h-9 rounded-full bg-primary/15 text-primary flex items-center justify-center shrink-0">
+                    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">block</span>
+                  </span>
+                  <div>
+                    <p class="font-label text-label-lg text-on-surface">Engellenen Kullanıcılar</p>
+                    <span id="blocked-count-label" class="font-body text-body-sm text-on-surface-variant">2 kişi engelli</span>
+                  </div>
+                </div>
+                <button id="blocked-toggle-btn" type="button" aria-expanded="false" class="px-3 py-1 rounded-full bg-surface-container-high border border-outline-variant font-label text-label-sm text-on-surface hover:border-primary/60">Yönet</button>
+              </div>
+              <div id="blocked-list-panel" class="hidden flex-col gap-gutter-xs pt-gutter-xs border-t border-outline-variant">
+                <div class="blocked-row flex items-center justify-between py-1.5">
+                  <span class="font-body text-body-sm text-on-surface">@murat_k</span>
+                  <button type="button" class="unblock-btn px-2.5 py-1 rounded-full bg-surface-container-high text-primary font-label text-label-sm hover:bg-primary/15">Engeli Kaldır</button>
+                </div>
+                <div class="blocked-row flex items-center justify-between py-1.5">
+                  <span class="font-body text-body-sm text-on-surface">@selin99</span>
+                  <button type="button" class="unblock-btn px-2.5 py-1 rounded-full bg-surface-container-high text-primary font-label text-label-sm hover:bg-primary/15">Engeli Kaldır</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Active Sessions Card -->
+            <div class="p-gutter-md rounded-md bg-surface-container border border-outline-variant flex flex-col gap-gutter-sm">
+              <div class="flex items-center gap-gutter-sm">
+                <span class="w-9 h-9 rounded-full bg-status-connected/15 text-status-connected flex items-center justify-center shrink-0">
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">devices</span>
+                </span>
+                <div>
+                  <p class="font-label text-label-lg text-on-surface">Aktif Oturumlar</p>
+                  <span class="font-body text-body-sm text-on-surface-variant">2 cihazda oturum açık</span>
+                </div>
+              </div>
+              <div class="flex flex-col gap-gutter-xs pt-gutter-xs border-t border-outline-variant">
+                <div class="flex items-center justify-between py-1">
+                  <div>
+                    <p class="font-label text-label-md text-on-surface">iPhone 15 Pro · İstanbul</p>
+                    <span class="font-body text-label-sm text-status-connected">Bu cihaz · Şu an aktif</span>
+                  </div>
+                </div>
+                <div id="other-session-row" class="flex items-center justify-between py-1">
+                  <div>
+                    <p class="font-label text-label-md text-on-surface">MacBook Pro · Web</p>
+                    <span class="font-body text-label-sm text-on-surface-variant">2 saat önce</span>
+                  </div>
+                  <button id="end-session-btn" type="button" class="px-2.5 py-1 rounded-full bg-surface-container-high text-primary font-label text-label-sm hover:bg-primary/15">Sonlandır</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Sign Out -->
+        <section aria-label="Hesap işlemleri" class="pt-gutter-xs">
+          <button id="signout-open" type="button" class="w-full inline-flex items-center justify-center gap-gutter-sm py-gutter-md px-gutter-lg rounded-full bg-surface-container border border-outline-variant text-on-surface-variant hover:text-on-surface hover:border-primary/60 active:scale-[0.98] transition-all duration-state-change font-label text-label-lg">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">logout</span>
+            <span>Oturumu Kapat</span>
+          </button>
+        </section>
+
+      </main>
+
+      <!-- Bottom Tab Bar -->
+      <nav aria-label="Primary navigation" class="fixed bottom-0 inset-x-0 z-20 grid grid-cols-4 items-center px-gutter-sm py-gutter-md bg-background/55 backdrop-blur-md border-t border-outline-variant/60">
+        <a href="../mobile-chat-cards/ChatListCards.html" class="flex flex-col items-center justify-center gap-gutter-xs text-on-surface-variant hover:text-on-surface active:scale-95 transition-all duration-state-change">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true" style="font-variation-settings: &#39;FILL&#39; 0, &#39;wght&#39; 300;">home</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Home</span>
+        </a>
+        <a href="AllChats.html" class="flex flex-col items-center justify-center gap-gutter-xs text-on-surface-variant hover:text-on-surface active:scale-95 transition-all duration-state-change">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true" style="font-variation-settings: &#39;FILL&#39; 0, &#39;wght&#39; 300;">sms</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Chats</span>
+        </a>
+        <a href="AllRooms.html" class="flex flex-col items-center justify-center gap-gutter-xs text-on-surface-variant hover:text-on-surface active:scale-95 transition-all duration-state-change">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true" style="font-variation-settings: &#39;FILL&#39; 0, &#39;wght&#39; 300;">forum</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Rooms</span>
+        </a>
+        <a href="ProfileSettings.html" aria-current="page" class="relative flex flex-col items-center justify-center gap-gutter-xs text-on-surface active:scale-95 transition-transform duration-state-change">
+          <span aria-hidden="true" class="pointer-events-none absolute -top-gutter-md left-1/2 -translate-x-1/2 w-24 h-16 bg-[radial-gradient(ellipse_75%_80%_at_50%_0%,rgba(255,255,255,0.34)_0%,rgba(255,255,255,0.10)_45%,transparent_80%)]"></span>
+          <span class="material-symbols-outlined relative text-headline-md text-on-surface" aria-hidden="true" style="font-variation-settings: &#39;FILL&#39; 1, &#39;wght&#39; 400;">person</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm relative text-on-surface">Profile</span>
+        </a>
+      </nav>
+    </div>
+
+  </div>
+
+  <div id="profile-toast" role="status" aria-live="polite" class="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-surface-container border border-primary/50 font-label text-label-sm text-on-surface shadow-lg opacity-0 transition-opacity duration-200 pointer-events-none">Kaydedildi ✓</div>
+
+  <!-- Edit Profile Modal (Profili Düzenle) -->
+  <div id="edit-profile-modal" role="dialog" aria-modal="true" aria-label="Profili Düzenle" aria-hidden="true" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end justify-center transition-all duration-200 ease-out opacity-0 pointer-events-none">
+    <div id="edit-profile-sheet" class="w-full max-w-[390px] rounded-t-lg bg-surface-elevated border-t border-outline-variant p-panel-pad flex flex-col gap-gutter-lg translate-y-6 transition-transform duration-200 ease-out">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="w-2 h-2 rounded-full bg-primary"></span>
+          <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">Profili Düzenle</h2>
+        </div>
+        <button id="edit-profile-close" type="button" aria-label="Kapat" class="w-9 h-9 rounded-full bg-surface-container border border-outline-variant flex items-center justify-center text-on-surface-variant hover:text-on-surface active:scale-95 transition-all">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+        </button>
+      </div>
+
+      <div class="flex flex-col gap-gutter-xs">
+        <div class="flex items-center justify-between">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">Avatar Seç</span>
+          <label for="profile-avatar-file" class="inline-flex items-center gap-1 font-label text-label-sm text-primary hover:text-primary-hover cursor-pointer">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">add_photo_alternate</span>
+            <span>Fotoğraf Yükle</span>
+          </label>
+          <input id="profile-avatar-file" type="file" accept="image/*" class="hidden">
+        </div>
+        <div class="flex items-center gap-gutter-sm py-1">
+          <button type="button" data-avatar-src="../../images/avatar_arnova.jpg" class="avatar-preset-btn w-12 h-12 rounded-full overflow-hidden border-2 border-primary shrink-0 active:scale-95 transition-transform">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrDKQbOfVVs1jaxyHVDhwYdNvdJaxIkU-PCwUAL2QVsB7YPcTnzTUVQSoA-IJcehyqjNu-8n0ZMJkym8kKoPGwpgDCpq66Q-kB0oLh8vEMYnmhQZ5StcCWgjfJC7ITTsORnwEfASg4_po6-ln6yqghf89FpAJm7W2mmVyHVE9zOAMS2YUCU11zgI4CVrt-0rM0782TiI_5QolJ-qE06IwQKbddOQdIr27ZyEQCE5MCwOLaGmQMQr" alt="Avatar 1" class="w-full h-full object-cover" data-stitch-original-src="7d9c21f0fa0ed58d===../../images/avatar_arnova.jpg">
+          </button>
+          <button type="button" data-avatar-src="../../images/avatar_oliver.jpg" class="avatar-preset-btn w-12 h-12 rounded-full overflow-hidden border border-outline-variant shrink-0 active:scale-95 transition-transform">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCE2m8vm4-X2dWbGVRmoNMjCnitUBBA2xEx5CNlSWirs0EJed37-MFU_KekJflXAOMDbTa9l6i9CMoHlGoL4BblE8APM4E3ywGC7h0RSUP56WvnKH4DvRtXNWCw8KAUyt9Bvy9AtdSUxDqLOZyRvqguY9Dnv_rZLY-gd800tq1P3K_RQGpqWiGPqITfW_2Bw-CtufkjzB3-EFCPQK9N9Y2rhT8C3sIiYScJdHIcjPO3Mxc-xODxuA" alt="Avatar 2" class="w-full h-full object-cover" data-stitch-original-src="dfa05e6437eac4cb===../../images/avatar_oliver.jpg">
+          </button>
+          <button type="button" data-avatar-src="../../images/avatar_natalia.jpg" class="avatar-preset-btn w-12 h-12 rounded-full overflow-hidden border border-outline-variant shrink-0 active:scale-95 transition-transform">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrDrgOOUfRKq95WXeJdjIgRf6jQ5omX1MBZwLf9tUyoZS_9EgN24YTFRj1nBKtojSCga3VH0RJL4s23RJUwA-vub1OWJyaODIb-xoLofhu6HKTJHHaN11bwO_WwK0esGgzGSVYYjzQz31vSoxe5lKOWQevCQTsl3uJFoA0ZlB_S_le__Xb2hG-ja9qG3qjdITqzp1O0Zhv1nSe9b-p2_btUteevcItR1vM_cpDd2WEA2Km5bvLgkmFvl" alt="Avatar 3" class="w-full h-full object-cover" data-stitch-original-src="11e37dc3ba3df0d5===../../images/avatar_natalia.jpg">
+          </button>
+          <button type="button" data-avatar-src="../../images/avatar_kelly.jpg" class="avatar-preset-btn w-12 h-12 rounded-full overflow-hidden border border-outline-variant shrink-0 active:scale-95 transition-transform">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrAa1zwy00mSr-V6EpxzKzcyf0tib-AYjeLf3G5V4lsnFLWUHU4FC_PZy6FzUM_csdJAxZXyJAT-pS_z-O8cF4_-Zo40E8e0VJBWCCOhAx8x9z8dWyKRmGG-RPBPrXRQ6JtFrE8x6nPh5Chues6PDag7LTIQ4Kl60M92znVxjTtPgT_cGsbJ8eQ1WWde6vhqHJ_3W_KA03OjgcyQ3DXWBsy0e85SvEcyXtY7lJLXrwL5ULdO73ar" alt="Avatar 4" class="w-full h-full object-cover" data-stitch-original-src="d106166645a84a27===../../images/avatar_kelly.jpg">
+          </button>
+        </div>
+      </div>
+
+      <form id="edit-profile-form" class="flex flex-col gap-gutter-md">
+        <div class="flex flex-col gap-gutter-xs">
+          <label for="edit-name-input" data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">Görünen Ad</label>
+          <input id="edit-name-input" type="text" required maxlength="24" value="Yavuz" class="w-full rounded-full bg-surface-container border border-outline-variant px-4 py-3 font-body text-body-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:border-primary">
+        </div>
+        <div class="flex flex-col gap-gutter-xs">
+          <label for="edit-bio-input" data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">Kullanıcı Adı &amp; Durum Notu</label>
+          <input id="edit-bio-input" type="text" maxlength="50" value="@yavuz · #genel odasında aktif" class="w-full rounded-full bg-surface-container border border-outline-variant px-4 py-3 font-body text-body-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:border-primary">
+        </div>
+        <button type="submit" class="w-full rounded-full bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg py-3 active:scale-[0.98] transition-all">Değişiklikleri Kaydet</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Sign Out Confirmation Modal -->
+  <div id="signout-modal" role="dialog" aria-modal="true" aria-label="Oturumu Kapat" aria-hidden="true" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end justify-center transition-all duration-200 ease-out opacity-0 pointer-events-none">
+    <div id="signout-sheet" class="w-full max-w-[390px] rounded-t-lg bg-surface-elevated border-t border-outline-variant p-panel-pad flex flex-col gap-gutter-lg translate-y-6 transition-transform duration-200 ease-out">
+      <div class="flex flex-col gap-gutter-xs">
+        <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">Oturumu kapat?</h2>
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Çıkış yaptığında aktif oda bağlantın sonlandırılır.</p>
+      </div>
+      <div class="flex items-center gap-gutter-sm">
+        <button id="signout-cancel" type="button" class="flex-1 py-3 rounded-full bg-surface-container border border-outline-variant text-on-surface font-label text-label-md hover:border-primary/60 active:scale-95 transition-all">Vazgeç</button>
+        <a href="AuthLogin.html" class="flex-1 py-3 rounded-full bg-primary hover:bg-primary-hover text-on-primary font-label text-label-md text-center active:scale-95 transition-all">Çıkış Yap</a>
+      </div>
+    </div>
+  </div>
+
+  <script data-stitch-original-script="7d9c21f0fa0ed58d===../../images/avatar_arnova.jpg">
+    (function () {
+      const STORAGE_KEY = 'skynet_profile_state';
+      const toast = document.getElementById('profile-toast');
+      let toastTimer = null;
+
+      function showToast(msg) {
+        if (!toast) return;
+        toast.textContent = msg;
+        toast.classList.remove('opacity-0');
+        toast.classList.add('opacity-100');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+          toast.classList.remove('opacity-100');
+          toast.classList.add('opacity-0');
+        }, 1800);
+      }
+
+      function loadState() {
+        try {
+          return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+        } catch (_) {
+          return {};
+        }
+      }
+
+      function saveState(patch) {
+        try {
+          const next = Object.assign(loadState(), patch);
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+        } catch (_) {}
+      }
+
+      const statusBtns = document.querySelectorAll('.status-btn');
+      const statusDot = document.getElementById('profile-status-dot');
+      const statusPillDot = document.getElementById('profile-status-pill-dot');
+      const statusText = document.getElementById('profile-status-text');
+      const colorClasses = ['bg-status-connected', 'bg-highlight-yellow', 'bg-primary', 'bg-outline'];
+
+      function applyStatus(btn, silent) {
+        const label = btn.getAttribute('data-status-option');
+        const color = btn.getAttribute('data-status-color');
+
+        statusBtns.forEach(function (b) {
+          b.setAttribute('aria-checked', 'false');
+          b.classList.remove('bg-surface-container-high', 'border-primary', 'text-on-surface');
+          b.classList.add('bg-surface-container', 'border-outline-variant', 'text-on-surface-variant');
+        });
+
+        btn.setAttribute('aria-checked', 'true');
+        btn.classList.remove('bg-surface-container', 'border-outline-variant', 'text-on-surface-variant');
+        btn.classList.add('bg-surface-container-high', 'border-primary', 'text-on-surface');
+
+        colorClasses.forEach(function (c) {
+          statusDot.classList.remove(c);
+          statusPillDot.classList.remove(c);
+        });
+        statusDot.classList.add(color);
+        statusPillDot.classList.add(color);
+        statusText.textContent = label;
+        if (!silent) {
+          saveState({ status: label });
+          showToast('Durum: ' + label + ' ✓');
+        }
+      }
+
+      statusBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          applyStatus(btn, false);
+        });
+      });
+
+      const toggles = document.querySelectorAll('.toggle-switch');
+      function applyToggleVisual(toggle, next) {
+        toggle.setAttribute('aria-checked', String(next));
+        const knob = toggle.querySelector('span');
+        if (next) {
+          toggle.classList.remove('bg-surface-container-high', 'border', 'border-outline-variant');
+          toggle.classList.add('bg-primary');
+          knob.classList.remove('translate-x-1', 'bg-on-surface-variant');
+          knob.classList.add('translate-x-6', 'bg-white');
+        } else {
+          toggle.classList.remove('bg-primary');
+          toggle.classList.add('bg-surface-container-high', 'border', 'border-outline-variant');
+          knob.classList.remove('translate-x-6', 'bg-white');
+          knob.classList.add('translate-x-1', 'bg-on-surface-variant');
+        }
+      }
+
+      toggles.forEach(function (toggle, idx) {
+        toggle.addEventListener('click', function () {
+          const next = toggle.getAttribute('aria-checked') !== 'true';
+          applyToggleVisual(toggle, next);
+          const state = loadState();
+          const toggleMap = state.toggles || {};
+          toggleMap[idx] = next;
+          saveState({ toggles: toggleMap });
+          showToast((toggle.getAttribute('aria-label') || 'Ayar') + (next ? ' açıldı ✓' : ' kapatıldı'));
+        });
+      });
+
+      // Edit Profile Modal
+      const editOpenBtn = document.getElementById('edit-profile-open');
+      const editModal = document.getElementById('edit-profile-modal');
+      const editSheet = document.getElementById('edit-profile-sheet');
+      const editCloseBtn = document.getElementById('edit-profile-close');
+      const editForm = document.getElementById('edit-profile-form');
+      const editNameInput = document.getElementById('edit-name-input');
+      const editBioInput = document.getElementById('edit-bio-input');
+      const profileNameEl = document.getElementById('profile-heading');
+      const profileBioEl = document.getElementById('profile-bio-line');
+      const profileAvatarEl = document.getElementById('profile-avatar-img');
+      const avatarPresets = document.querySelectorAll('.avatar-preset-btn');
+      const avatarFileInput = document.getElementById('profile-avatar-file');
+      let selectedAvatar = profileAvatarEl ? profileAvatarEl.getAttribute('src') : 'https://lh3.googleusercontent.com/aida/ALJJyrDKQbOfVVs1jaxyHVDhwYdNvdJaxIkU-PCwUAL2QVsB7YPcTnzTUVQSoA-IJcehyqjNu-8n0ZMJkym8kKoPGwpgDCpq66Q-kB0oLh8vEMYnmhQZ5StcCWgjfJC7ITTsORnwEfASg4_po6-ln6yqghf89FpAJm7W2mmVyHVE9zOAMS2YUCU11zgI4CVrt-0rM0782TiI_5QolJ-qE06IwQKbddOQdIr27ZyEQCE5MCwOLaGmQMQr';
+
+      function openModal(modal, sheet) {
+        if (!modal || !sheet) return;
+        modal.setAttribute('aria-hidden', 'false');
+        modal.classList.remove('opacity-0', 'pointer-events-none');
+        modal.classList.add('opacity-100', 'pointer-events-auto');
+        sheet.classList.remove('translate-y-6');
+        sheet.classList.add('translate-y-0');
+      }
+
+      function closeModal(modal, sheet) {
+        if (!modal || !sheet) return;
+        modal.setAttribute('aria-hidden', 'true');
+        modal.classList.remove('opacity-100', 'pointer-events-auto');
+        modal.classList.add('opacity-0', 'pointer-events-none');
+        sheet.classList.remove('translate-y-0');
+        sheet.classList.add('translate-y-6');
+      }
+
+      if (editOpenBtn) {
+        editOpenBtn.addEventListener('click', function () {
+          if (profileNameEl) editNameInput.value = profileNameEl.textContent.trim();
+          if (profileBioEl) editBioInput.value = profileBioEl.textContent.trim();
+          openModal(editModal, editSheet);
+        });
+      }
+      if (editCloseBtn) editCloseBtn.addEventListener('click', function () { closeModal(editModal, editSheet); });
+      if (editModal) {
+        editModal.addEventListener('click', function (e) {
+          if (e.target === editModal) closeModal(editModal, editSheet);
+        });
+      }
+
+      avatarPresets.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          selectedAvatar = btn.getAttribute('data-avatar-src');
+          avatarPresets.forEach(function (b) {
+            b.classList.remove('border-2', 'border-primary');
+            b.classList.add('border', 'border-outline-variant');
+          });
+          btn.classList.remove('border', 'border-outline-variant');
+          btn.classList.add('border-2', 'border-primary');
+        });
+      });
+
+      if (avatarFileInput) {
+        avatarFileInput.addEventListener('change', function () {
+          const file = avatarFileInput.files && avatarFileInput.files[0];
+          if (!file) return;
+          selectedAvatar = URL.createObjectURL(file);
+        });
+      }
+
+      if (editForm) {
+        editForm.addEventListener('submit', function (e) {
+          e.preventDefault();
+          const name = editNameInput.value.trim() || 'Yavuz';
+          const bio = editBioInput.value.trim() || '@yavuz · #genel odasında aktif';
+          if (profileNameEl) profileNameEl.textContent = name;
+          if (profileBioEl) profileBioEl.textContent = bio;
+          if (profileAvatarEl) profileAvatarEl.src = selectedAvatar;
+          saveState({ name: name, bio: bio, avatar: selectedAvatar.startsWith('blob:') ? undefined : selectedAvatar });
+          closeModal(editModal, editSheet);
+          showToast('Profil güncellendi ✓');
+        });
+      }
+
+      // Signout Modal
+      const signoutOpen = document.getElementById('signout-open');
+      const signoutModal = document.getElementById('signout-modal');
+      const signoutSheet = document.getElementById('signout-sheet');
+      const signoutCancel = document.getElementById('signout-cancel');
+
+      if (signoutOpen) signoutOpen.addEventListener('click', function () { openModal(signoutModal, signoutSheet); });
+      if (signoutCancel) signoutCancel.addEventListener('click', function () { closeModal(signoutModal, signoutSheet); });
+      if (signoutModal) {
+        signoutModal.addEventListener('click', function (e) {
+          if (e.target === signoutModal) closeModal(signoutModal, signoutSheet);
+        });
+      }
+
+      // Restore persisted state
+      const saved = loadState();
+      if (saved.status) {
+        const matchBtn = Array.from(statusBtns).find(function (b) { return b.getAttribute('data-status-option') === saved.status; });
+        if (matchBtn) applyStatus(matchBtn, true);
+      }
+      if (saved.toggles) {
+        toggles.forEach(function (toggle, idx) {
+          if (typeof saved.toggles[idx] === 'boolean') {
+            applyToggleVisual(toggle, saved.toggles[idx]);
+          }
+        });
+      }
+      if (saved.name && profileNameEl) profileNameEl.textContent = saved.name;
+      if (saved.bio && profileBioEl) profileBioEl.textContent = saved.bio;
+      if (saved.avatar && profileAvatarEl) {
+        profileAvatarEl.src = saved.avatar;
+        selectedAvatar = saved.avatar;
+      }
+
+      const notifToggle = document.getElementById('notif-toggle');
+      const notifPanel = document.getElementById('notif-panel');
+      const notifBadge = document.getElementById('notif-badge');
+      const notifMarkRead = document.getElementById('notif-mark-read');
+      if (notifToggle && notifPanel) {
+        let isOpen = false;
+        function setNotifOpen(next) {
+          isOpen = next;
+          notifToggle.setAttribute('aria-expanded', String(next));
+          notifPanel.setAttribute('aria-hidden', String(!next));
+          if (next) {
+            notifPanel.classList.remove('opacity-0', 'scale-95', '-translate-y-2', 'pointer-events-none');
+            notifPanel.classList.add('opacity-100', 'scale-100', 'translate-y-0', 'pointer-events-auto');
+          } else {
+            notifPanel.classList.remove('opacity-100', 'scale-100', 'translate-y-0', 'pointer-events-auto');
+            notifPanel.classList.add('opacity-0', 'scale-95', '-translate-y-2', 'pointer-events-none');
+          }
+        }
+        notifToggle.addEventListener('click', function (e) {
+          e.stopPropagation();
+          setNotifOpen(!isOpen);
+        });
+        document.addEventListener('click', function (e) {
+          if (isOpen && !notifPanel.contains(e.target) && !notifToggle.contains(e.target)) {
+            setNotifOpen(false);
+          }
+        });
+        document.addEventListener('keydown', function (e) {
+          if (e.key === 'Escape') {
+            if (isOpen) setNotifOpen(false);
+            if (editModal && editModal.getAttribute('aria-hidden') === 'false') closeModal(editModal, editSheet);
+            if (signoutModal && signoutModal.getAttribute('aria-hidden') === 'false') closeModal(signoutModal, signoutSheet);
+          }
+        });
+      }
+      if (notifMarkRead) {
+        notifMarkRead.addEventListener('click', function () {
+          if (notifBadge) notifBadge.hidden = true;
+          document.querySelectorAll('.notif-dot').forEach(function (dot) {
+            dot.hidden = true;
+          });
+        });
+      }
+
+      const blockedToggleBtn = document.getElementById('blocked-toggle-btn');
+      const blockedListPanel = document.getElementById('blocked-list-panel');
+      const blockedCountLabel = document.getElementById('blocked-count-label');
+      if (blockedToggleBtn && blockedListPanel) {
+        blockedToggleBtn.addEventListener('click', function () {
+          const willOpen = blockedListPanel.classList.contains('hidden');
+          blockedListPanel.classList.toggle('hidden', !willOpen);
+          blockedListPanel.classList.toggle('flex', willOpen);
+          blockedToggleBtn.setAttribute('aria-expanded', String(willOpen));
+          blockedToggleBtn.textContent = willOpen ? 'Gizle' : 'Yönet';
+        });
+        blockedListPanel.addEventListener('click', function (e) {
+          const btn = e.target.closest('.unblock-btn');
+          if (!btn) return;
+          const row = btn.closest('.blocked-row');
+          if (row) row.remove();
+          const remaining = blockedListPanel.querySelectorAll('.blocked-row').length;
+          if (blockedCountLabel) {
+            blockedCountLabel.textContent = remaining ? remaining + ' kişi engelli' : 'Engellenen kullanıcı yok';
+          }
+          showToast('Engel kaldırıldı');
+        });
+      }
+
+      const endSessionBtn = document.getElementById('end-session-btn');
+      const otherSessionRow = document.getElementById('other-session-row');
+      if (endSessionBtn && otherSessionRow) {
+        endSessionBtn.addEventListener('click', function () {
+          otherSessionRow.remove();
+          showToast('Diğer oturum sonlandırıldı ✓');
+        });
+      }
+    })();
+  </script>
+
+</body></html>

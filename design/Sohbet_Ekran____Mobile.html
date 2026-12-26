@@ -1,0 +1,738 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Active Chat Thread — Mobile</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="bce63027fd59dd6e===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#FF0066',
+        'primary-hover': '#D90057',
+        'on-primary': '#1A1A1A',
+        'background': '#020305',
+        'on-background': '#FFFFFF',
+        'surface': '#020305',
+        'surface-elevated': '#0B0D10',
+        'surface-container': '#12141A',
+        'surface-container-high': '#1B1E26',
+        'on-surface': '#FFFFFF',
+        'on-surface-variant': '#B3B5B8',
+        'outline': '#6B7280',
+        'outline-variant': '#1F2229',
+        'outgoing-bubble': '#1B1E26',
+        'on-outgoing-bubble': '#FFFFFF',
+        'incoming-bubble': '#12141A',
+        'on-incoming-bubble': '#F3F4F6',
+        'highlight-yellow': '#FFDA07',
+        'on-highlight-yellow': '#020305',
+        'status-connected': '#22C55E',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '16px',
+        'md': '24px',
+        'lg': '28px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '20px',
+        'panel-pad': '24px',
+      },
+      fontFamily: {
+        'headline': ['"Poppins"', 'sans-serif'],
+        'body': ['"Poppins"', 'sans-serif'],
+        'label': ['"Poppins"', 'sans-serif'],
+      },
+      fontSize: {
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-md': ['16px', { lineHeight: '22px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'message-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'message-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'message-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    html { scroll-behavior: smooth; background-color: #020305; }
+    a, button { -webkit-tap-highlight-color: transparent; }
+    @view-transition { navigation: auto; }
+    @keyframes skynetPageIn {
+      from { opacity: 0.9; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes skynetLoaderOut {
+      0%, 80% { opacity: 1; visibility: visible; transform: scale(1); }
+      100% { opacity: 0; visibility: hidden; transform: scale(1.04); }
+    }
+    #skynet-page-loader {
+      display: none;
+    }
+    #skynet-page-loader.is-active {
+      display: flex;
+      animation: skynetLoaderOut 1800ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    body > div:first-of-type {
+      animation: skynetPageIn 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+  </style>
+</head>
+<body class="bg-background text-on-surface font-body antialiased selection:bg-primary selection:text-on-primary">
+
+  <aside id="skynet-page-loader" aria-hidden="true" class="fixed inset-0 z-[100] bg-background items-center justify-center pointer-events-none">
+    <div class="relative flex items-center justify-center w-20 h-20">
+      <span class="absolute inset-0 rounded-full border-2 border-primary/20 border-t-primary animate-spin"></span>
+      <span class="absolute inset-2 rounded-full bg-primary/10 blur-md"></span>
+      <img src="https://lh3.googleusercontent.com/aida/ALJJyrDIXyEO2YU1mw-ch2xcEnCOKcEvGhIxxUrPpFv22jtmCSOF8OWTMc_4jyZD1Vjhv7sGORB33k1uUBwP5Iyy8clSj0mt7uyY1Xb-R6qyoIJpejWYlKXtqxALRKTnlU-eDSTdGNcSRk_8YHkGBnF_LTKZwFcEZCmoW43lL5dSNt2RKasYoBOs44OKgeqjMX1comzb5cKYIxCoMkbN0ZoI7CCZtbFbSaVhZzoiwGCRgkBFI8o9jcDKnEe-Cd-EIf0" alt class="relative w-10 h-10 object-contain" data-stitch-original-src="8a86c7ac10cfe989===../../images/skynet_logo_minimal.png">
+    </div>
+  </aside>
+  <script>
+    (function () {
+      var loader = document.getElementById('skynet-page-loader');
+      var cameFromNav = false;
+      try {
+        if (window.name === 'skynet_nav') {
+          cameFromNav = true;
+          window.name = '';
+        }
+        if (sessionStorage.getItem('skynet_nav') === '1') {
+          cameFromNav = true;
+          sessionStorage.removeItem('skynet_nav');
+        }
+      } catch (_) {}
+      if (cameFromNav && loader) {
+        loader.classList.add('is-active');
+      }
+      document.addEventListener('click', function (e) {
+        var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+        if (a && a.getAttribute('href') && a.getAttribute('href').charAt(0) !== '#') {
+          try {
+            window.name = 'skynet_nav';
+            sessionStorage.setItem('skynet_nav', '1');
+          } catch (_) {}
+          if (loader) {
+            loader.classList.remove('is-active');
+            void loader.offsetWidth;
+            loader.classList.add('is-active');
+          }
+        }
+      }, true);
+    })();
+  </script>
+
+  <div class="min-h-screen w-full flex flex-col bg-background">
+
+    <!-- iOS-style Status Bar -->
+    <div class="flex items-center justify-between px-panel-pad pt-gutter-md pb-gutter-sm bg-surface-elevated">
+      <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface tabular-nums">9:41</span>
+      <div class="flex items-center gap-gutter-xs text-on-surface">
+        <span class="material-symbols-outlined text-body-sm" aria-hidden="true">signal_cellular_alt</span>
+        <span class="material-symbols-outlined text-body-sm" aria-hidden="true">wifi</span>
+        <span class="material-symbols-outlined text-body-sm" aria-hidden="true">battery_full</span>
+      </div>
+    </div>
+
+    <!-- Top Navigation Bar -->
+    <header class="sticky top-0 z-10 flex items-center justify-between px-panel-pad py-gutter-md bg-surface-elevated border-b border-outline-variant">
+      <div class="flex items-center gap-gutter-md min-w-0">
+        <a href="../mobile-chat-cards/ChatListCards.html" aria-label="Back to chat list" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface-container border border-outline-variant text-on-surface hover:border-primary transition-colors duration-state-change shrink-0">
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">arrow_back</span>
+        </a>
+        <a href="ContactProfile.html" aria-label="Kelly Toy profilini aç" class="flex items-center gap-gutter-md min-w-0 hover:opacity-90 transition-opacity">
+          <span class="relative shrink-0">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrAa1zwy00mSr-V6EpxzKzcyf0tib-AYjeLf3G5V4lsnFLWUHU4FC_PZy6FzUM_csdJAxZXyJAT-pS_z-O8cF4_-Zo40E8e0VJBWCCOhAx8x9z8dWyKRmGG-RPBPrXRQ6JtFrE8x6nPh5Chues6PDag7LTIQ4Kl60M92znVxjTtPgT_cGsbJ8eQ1WWde6vhqHJ_3W_KA03OjgcyQ3DXWBsy0e85SvEcyXtY7lJLXrwL5ULdO73ar" alt="Kelly Toy" class="w-10 h-10 rounded-full object-cover border border-outline-variant" data-stitch-original-src="d106166645a84a27===../../images/avatar_kelly.jpg">
+            <span class="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-status-connected border-2 border-surface-elevated" aria-hidden="true"></span>
+          </span>
+          <div class="flex flex-col min-w-0">
+            <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface truncate">Kelly Toy</h1>
+            <div class="flex items-center gap-gutter-xs">
+              <span class="w-2 h-2 rounded-full bg-status-connected" aria-hidden="true"></span>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">Çevrimiçi</span>
+            </div>
+          </div>
+        </a>
+      </div>
+
+      <div class="flex items-center gap-gutter-xs">
+        <button id="dm-search-toggle" type="button" aria-label="Sohbette ara" aria-expanded="false" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container border border-outline-variant text-on-surface-variant hover:text-on-surface hover:border-primary transition-colors">
+          <span class="material-symbols-outlined text-[19px]" aria-hidden="true">search</span>
+        </button>
+        <a href="VoiceVideoCall.html?mode=audio" aria-label="Sesli arama" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container border border-outline-variant text-on-surface hover:border-primary hover:text-primary transition-colors">
+          <span class="material-symbols-outlined text-[19px]" aria-hidden="true">call</span>
+        </a>
+        <a href="VoiceVideoCall.html?mode=video" aria-label="Görüntülü arama" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container border border-outline-variant text-on-surface hover:border-primary hover:text-primary transition-colors">
+          <span class="material-symbols-outlined text-[19px]" aria-hidden="true">videocam</span>
+        </a>
+      </div>
+    </header>
+
+    <!-- Collapsible In-Chat Search Bar -->
+    <div id="dm-search-bar" class="max-h-0 opacity-0 overflow-hidden transition-all duration-200 bg-surface-elevated border-b border-outline-variant px-panel-pad">
+      <div class="py-gutter-sm flex items-center gap-gutter-sm">
+        <div class="flex-1 flex items-center gap-gutter-xs rounded-full bg-surface-container border border-outline-variant px-3 py-1.5 focus-within:border-primary">
+          <span class="material-symbols-outlined text-[18px] text-on-surface-variant" aria-hidden="true">search</span>
+          <input id="dm-search-input" type="search" placeholder="Mesajlarda ara..." class="w-full bg-transparent border-0 p-0 font-body text-body-sm text-on-surface placeholder:text-on-surface-variant focus:ring-0">
+        </div>
+        <span id="dm-search-count" class="font-label text-label-sm text-on-surface-variant tabular-nums shrink-0"></span>
+        <button id="dm-search-close" type="button" aria-label="Aramayı kapat" class="w-8 h-8 rounded-full bg-surface-container border border-outline-variant flex items-center justify-center text-on-surface-variant hover:text-on-surface">
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Message Stream -->
+    <main id="message-stream" class="flex-1 overflow-y-auto px-panel-pad py-gutter-lg flex flex-col gap-gutter-lg">
+
+      <!-- Centered Date Separator -->
+      <div class="flex justify-center">
+        <p data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant text-center">
+          Bugün
+        </p>
+      </div>
+
+      <!-- Outgoing Bubble -->
+      <div class="self-end flex items-end gap-gutter-sm max-w-[85%]">
+        <div class="bg-outgoing-bubble text-on-outgoing-bubble border border-outline-variant rounded-md rounded-tr-sm px-gutter-lg py-gutter-md">
+          <p data-design-text-token="body-md" class="font-body text-body-md text-pretty">
+            Selam! Eşleştiğimize çok sevindim 😊
+          </p>
+        </div>
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrDKQbOfVVs1jaxyHVDhwYdNvdJaxIkU-PCwUAL2QVsB7YPcTnzTUVQSoA-IJcehyqjNu-8n0ZMJkym8kKoPGwpgDCpq66Q-kB0oLh8vEMYnmhQZ5StcCWgjfJC7ITTsORnwEfASg4_po6-ln6yqghf89FpAJm7W2mmVyHVE9zOAMS2YUCU11zgI4CVrt-0rM0782TiI_5QolJ-qE06IwQKbddOQdIr27ZyEQCE5MCwOLaGmQMQr" alt="Yavuz" class="w-8 h-8 rounded-full object-cover shrink-0" data-stitch-original-src="7d9c21f0fa0ed58d===../../images/avatar_arnova.jpg">
+      </div>
+
+      <!-- Incoming Bubble with Avatar + Reaction & Timestamp -->
+      <div class="self-start flex items-end gap-gutter-sm max-w-[85%]">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrAa1zwy00mSr-V6EpxzKzcyf0tib-AYjeLf3G5V4lsnFLWUHU4FC_PZy6FzUM_csdJAxZXyJAT-pS_z-O8cF4_-Zo40E8e0VJBWCCOhAx8x9z8dWyKRmGG-RPBPrXRQ6JtFrE8x6nPh5Chues6PDag7LTIQ4Kl60M92znVxjTtPgT_cGsbJ8eQ1WWde6vhqHJ_3W_KA03OjgcyQ3DXWBsy0e85SvEcyXtY7lJLXrwL5ULdO73ar" alt="Kelly Toy" class="w-8 h-8 rounded-full object-cover shrink-0 mb-5" data-stitch-original-src="d106166645a84a27===../../images/avatar_kelly.jpg">
+        <div class="flex flex-col gap-gutter-xs">
+          <div class="bg-incoming-bubble text-on-incoming-bubble border border-outline-variant rounded-md rounded-bl-sm px-gutter-lg py-gutter-md">
+            <p data-design-text-token="body-md" class="font-body text-body-md text-pretty">
+              Selam! Ben de öyle 😍 Günün nasıl geçiyor?
+            </p>
+          </div>
+          <div class="flex items-center justify-between gap-gutter-md px-gutter-xs text-on-surface-variant">
+            <div class="flex items-center gap-gutter-sm">
+              <button type="button" aria-label="Yanıtla" class="msg-reply-btn hover:text-primary transition-colors"><span class="material-symbols-outlined text-body-sm" aria-hidden="true">reply</span></button>
+              <button type="button" aria-label="Beğen" class="msg-react-btn hover:text-primary transition-colors"><span class="material-symbols-outlined text-body-sm" aria-hidden="true">thumb_up</span></button>
+              <button type="button" aria-label="Beğenme" class="msg-react-btn hover:text-highlight-yellow transition-colors"><span class="material-symbols-outlined text-body-sm" aria-hidden="true">thumb_down</span></button>
+            </div>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant tabular-nums">10:25</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Voice-Note Waveform Bubble (Outgoing) -->
+      <div class="self-end flex items-end gap-gutter-sm max-w-[85%]">
+        <div class="flex items-center gap-gutter-md bg-outgoing-bubble border border-outline-variant rounded-full px-gutter-md py-gutter-sm">
+          <button type="button" aria-label="Pause voice note" class="w-8 h-8 rounded-full bg-surface-container flex items-center justify-center text-on-surface shrink-0">
+            <span class="material-symbols-outlined text-body-md" aria-hidden="true">pause</span>
+          </button>
+          <div class="flex items-center gap-gutter-xs h-5" aria-hidden="true">
+            <span class="w-0.5 h-2 bg-on-surface-variant rounded-full"></span>
+            <span class="w-0.5 h-4 bg-on-surface rounded-full"></span>
+            <span class="w-0.5 h-3 bg-on-surface-variant rounded-full"></span>
+            <span class="w-0.5 h-5 bg-on-surface rounded-full"></span>
+            <span class="w-0.5 h-2 bg-on-surface-variant rounded-full"></span>
+            <span class="w-0.5 h-4 bg-on-surface rounded-full"></span>
+            <span class="w-0.5 h-3 bg-on-surface-variant rounded-full"></span>
+            <span class="w-0.5 h-5 bg-on-surface rounded-full"></span>
+            <span class="w-0.5 h-2 bg-on-surface-variant rounded-full"></span>
+            <span class="w-0.5 h-3 bg-on-surface-variant rounded-full"></span>
+          </div>
+        </div>
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrDKQbOfVVs1jaxyHVDhwYdNvdJaxIkU-PCwUAL2QVsB7YPcTnzTUVQSoA-IJcehyqjNu-8n0ZMJkym8kKoPGwpgDCpq66Q-kB0oLh8vEMYnmhQZ5StcCWgjfJC7ITTsORnwEfASg4_po6-ln6yqghf89FpAJm7W2mmVyHVE9zOAMS2YUCU11zgI4CVrt-0rM0782TiI_5QolJ-qE06IwQKbddOQdIr27ZyEQCE5MCwOLaGmQMQr" alt="Yavuz" class="w-8 h-8 rounded-full object-cover shrink-0" data-stitch-original-src="7d9c21f0fa0ed58d===../../images/avatar_arnova.jpg">
+      </div>
+
+      <!-- Layered Photo Card Preview (Incoming) -->
+      <div class="self-start flex items-end gap-gutter-sm max-w-[85%]">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrAa1zwy00mSr-V6EpxzKzcyf0tib-AYjeLf3G5V4lsnFLWUHU4FC_PZy6FzUM_csdJAxZXyJAT-pS_z-O8cF4_-Zo40E8e0VJBWCCOhAx8x9z8dWyKRmGG-RPBPrXRQ6JtFrE8x6nPh5Chues6PDag7LTIQ4Kl60M92znVxjTtPgT_cGsbJ8eQ1WWde6vhqHJ_3W_KA03OjgcyQ3DXWBsy0e85SvEcyXtY7lJLXrwL5ULdO73ar" alt="Kelly Toy" class="w-8 h-8 rounded-full object-cover shrink-0 mb-5" data-stitch-original-src="d106166645a84a27===../../images/avatar_kelly.jpg">
+        <div class="flex flex-col gap-gutter-xs">
+          <div class="relative p-gutter-xs">
+            <div class="absolute inset-0 bg-surface-container-high rounded-md rotate-3 border border-outline-variant" aria-hidden="true"></div>
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrAIgEfpB1lNp-2oCv4hXAJXmB8v80s4fmZ_i28TmPubeDibcilrMRMBpbBCa3-WrbQOnYECNMjwFrNvb5NVihfl90NxPFDNmkcIUVpSmzFdwVIuKaVYd6TLJaFnjqfujzJuWmwqI2M4BL8_J824a8bhDeThIHmNjQf_rKJ5mZHHyVTdW_f177fYPiv2Mn2uvdeAE-nAkiBBjJlpS2VPPd28R1CkoFc1XvjNU-AC8OytCVgtLfMqaINA_gI" alt="Shared photo from Kelly" class="relative w-44 h-44 rounded-md object-cover border border-outline-variant -rotate-2" data-stitch-original-src="ee344b49b01d9e72===../../images/chat_photo_kelly.jpg">
+          </div>
+          <div class="flex items-center justify-between gap-gutter-md px-gutter-xs text-on-surface-variant">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-body-sm" aria-hidden="true">thumb_up</span>
+              <span class="material-symbols-outlined text-body-sm" aria-hidden="true">thumb_down</span>
+            </div>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant tabular-nums">10:27 AM</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Typing Indicator Bubble -->
+      <div id="typing-indicator" class="self-end bg-incoming-bubble border border-outline-variant rounded-full px-gutter-lg py-gutter-sm flex items-center gap-gutter-xs">
+        <span class="w-1.5 h-1.5 rounded-full bg-on-surface-variant"></span>
+        <span class="w-1.5 h-1.5 rounded-full bg-on-surface-variant"></span>
+        <span class="w-1.5 h-1.5 rounded-full bg-on-surface-variant"></span>
+      </div>
+
+    </main>
+
+    <!-- Bottom Composer Bar -->
+    <footer class="sticky bottom-0 z-10 px-panel-pad py-gutter-md bg-surface-elevated border-t border-outline-variant">
+      <!-- Quoted Reply Preview Bar -->
+      <div id="dm-reply-bar" class="hidden mb-gutter-sm px-3 py-2 rounded-md bg-surface-container border-l-2 border-primary flex items-center justify-between gap-gutter-sm">
+        <div class="min-w-0">
+          <span id="dm-reply-author" class="block font-label text-label-sm text-primary"></span>
+          <p id="dm-reply-text" class="font-body text-body-sm text-on-surface-variant truncate"></p>
+        </div>
+        <button id="dm-reply-cancel" type="button" aria-label="Yanıtı iptal et" class="w-7 h-7 rounded-full hover:bg-surface-container-high flex items-center justify-center text-on-surface-variant hover:text-on-surface shrink-0">
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
+        </button>
+      </div>
+
+      <!-- Collapsible Inline Attachment Menu -->
+      <div id="dm-attach-tray" aria-hidden="true" class="max-h-0 opacity-0 overflow-hidden transition-all duration-200 ease-out">
+        <div class="mb-gutter-sm p-gutter-xs rounded-md bg-surface-container border border-outline-variant grid grid-cols-4 gap-gutter-xs">
+          <label for="dm-file-input" class="flex flex-col items-center gap-1 py-2.5 rounded-sm hover:bg-surface-container-high cursor-pointer text-on-surface active:scale-95 transition-all">
+            <span class="w-9 h-9 rounded-full bg-primary/15 text-primary flex items-center justify-center">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">image</span>
+            </span>
+            <span class="font-label text-label-sm">Fotoğraf</span>
+          </label>
+          <input id="dm-file-input" type="file" accept="image/*" class="hidden">
+          <button id="dm-quick-photo" type="button" class="flex flex-col items-center gap-1 py-2.5 rounded-sm hover:bg-surface-container-high text-on-surface active:scale-95 transition-all">
+            <span class="w-9 h-9 rounded-full bg-highlight-yellow/15 text-highlight-yellow flex items-center justify-center">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">photo_library</span>
+            </span>
+            <span class="font-label text-label-sm">Galeri</span>
+          </button>
+          <label for="dm-doc-input" class="flex flex-col items-center gap-1 py-2.5 rounded-sm hover:bg-surface-container-high cursor-pointer text-on-surface active:scale-95 transition-all">
+            <span class="w-9 h-9 rounded-full bg-on-surface/10 text-on-surface flex items-center justify-center">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">description</span>
+            </span>
+            <span class="font-label text-label-sm">Belge</span>
+          </label>
+          <input id="dm-doc-input" type="file" accept=".pdf,.doc,.docx,.txt,.zip,.csv" class="hidden">
+          <button id="dm-send-loc" type="button" class="flex flex-col items-center gap-1 py-2.5 rounded-sm hover:bg-surface-container-high text-on-surface active:scale-95 transition-all">
+            <span class="w-9 h-9 rounded-full bg-status-connected/15 text-status-connected flex items-center justify-center">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">location_on</span>
+            </span>
+            <span class="font-label text-label-sm">Konum</span>
+          </button>
+        </div>
+      </div>
+
+      <form id="mobile-composer" class="flex items-center gap-gutter-sm">
+        <div class="flex-1 flex items-center gap-gutter-sm rounded-full bg-surface-container border border-outline-variant px-gutter-md py-gutter-xs focus-within:border-primary transition-colors duration-state-change">
+          <button id="dm-attach-btn" type="button" aria-label="Ek menüsünü aç" aria-expanded="false" class="inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface shrink-0 transition-all duration-200">
+            <span class="material-symbols-outlined text-[28px] leading-none transition-transform duration-200" aria-hidden="true">add_circle</span>
+          </button>
+          <label for="mobile-message-input" class="sr-only">Mesajını yaz</label>
+          <textarea id="mobile-message-input" rows="1" placeholder="Mesajını yaz..." class="w-full resize-none bg-transparent border-0 p-gutter-xs font-body text-body-sm text-on-surface placeholder:text-on-surface-variant focus:ring-0"></textarea>
+          <button type="submit" aria-label="Mesaj gönder" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-primary hover:bg-primary-hover text-on-primary shrink-0 active:scale-95 transition-all duration-state-change">
+            <span class="material-symbols-outlined text-body-md" aria-hidden="true">send</span>
+          </button>
+        </div>
+
+        <button id="dm-mic-btn" type="button" aria-label="Sesli mesaj kaydet" aria-pressed="false" class="inline-flex items-center justify-center w-11 h-11 rounded-full bg-surface-container border border-outline-variant text-on-surface-variant hover:text-on-surface active:scale-95 transition-all shrink-0">
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">mic</span>
+        </button>
+      </form>
+    </footer>
+
+  </div>
+
+  <script data-stitch-original-script="7d9c21f0fa0ed58d===../../images/avatar_arnova.jpg|||7d9c21f0fa0ed58d===../../images/avatar_arnova.jpg|||7d9c21f0fa0ed58d===../../images/avatar_arnova.jpg|||7d9c21f0fa0ed58d===../../images/avatar_arnova.jpg|||7d9c21f0fa0ed58d===../../images/avatar_arnova.jpg|||d106166645a84a27===../../images/avatar_kelly.jpg|||5f7da6cb141e1d72===../../images/join_hero_magenta.jpg">
+    (function () {
+      const form = document.getElementById('mobile-composer');
+      const input = document.getElementById('mobile-message-input');
+      const stream = document.getElementById('message-stream');
+      const typing = document.getElementById('typing-indicator');
+      const attachBtn = document.getElementById('dm-attach-btn');
+      const attachTray = document.getElementById('dm-attach-tray');
+      const fileInput = document.getElementById('dm-file-input');
+      const docInput = document.getElementById('dm-doc-input');
+      const quickPhotoBtn = document.getElementById('dm-quick-photo');
+      const sendLocBtn = document.getElementById('dm-send-loc');
+      const micBtn = document.getElementById('dm-mic-btn');
+      const replies = [
+        'Harika fikir! Ne zaman müsaitsin?',
+        'Haha bayıldım 😄 detayları anlat!',
+        '#genel odasında da konuşalım mı?',
+        'Mesajını yeni gördüm — hemen geliyorum!'
+      ];
+      let replyIndex = 0;
+
+      function formatTime() {
+        return new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      }
+
+      const attachIcon = attachBtn ? attachBtn.querySelector('.material-symbols-outlined') : null;
+
+      function closeTrays() {
+        if (attachTray) {
+          attachTray.classList.remove('max-h-40', 'opacity-100');
+          attachTray.classList.add('max-h-0', 'opacity-0');
+          attachTray.setAttribute('aria-hidden', 'true');
+        }
+        if (attachBtn) {
+          attachBtn.setAttribute('aria-expanded', 'false');
+          attachBtn.classList.remove('text-primary');
+        }
+        if (attachIcon) attachIcon.classList.remove('rotate-45');
+      }
+
+      if (attachBtn && attachTray) {
+        attachBtn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          const willOpen = attachTray.classList.contains('max-h-0');
+          if (willOpen) {
+            attachTray.classList.remove('max-h-0', 'opacity-0');
+            attachTray.classList.add('max-h-40', 'opacity-100');
+          } else {
+            attachTray.classList.remove('max-h-40', 'opacity-100');
+            attachTray.classList.add('max-h-0', 'opacity-0');
+          }
+          attachTray.setAttribute('aria-hidden', String(!willOpen));
+          attachBtn.setAttribute('aria-expanded', String(willOpen));
+          attachBtn.classList.toggle('text-primary', willOpen);
+          if (attachIcon) attachIcon.classList.toggle('rotate-45', willOpen);
+        });
+
+        document.addEventListener('click', function (e) {
+          if (!attachTray.contains(e.target) && !attachBtn.contains(e.target)) {
+            closeTrays();
+          }
+        });
+
+        document.addEventListener('keydown', function (e) {
+          if (e.key === 'Escape') closeTrays();
+        });
+      }
+
+      function triggerReply() {
+        typing.classList.remove('self-end');
+        typing.classList.add('self-start');
+        setTimeout(function () {
+          appendIncoming(replies[replyIndex % replies.length]);
+          replyIndex += 1;
+          typing.classList.remove('self-start');
+          typing.classList.add('self-end');
+        }, 700);
+      }
+
+      function appendOutgoing(text) {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'self-end flex items-end gap-gutter-sm max-w-[85%]';
+        wrapper.innerHTML =
+          '<div class="flex flex-col items-end gap-gutter-xs">' +
+          '<div class="bg-outgoing-bubble text-on-outgoing-bubble border border-outline-variant rounded-md rounded-tr-sm px-gutter-lg py-gutter-md">' +
+          '<p data-design-text-token="body-md" class="font-body text-body-md text-pretty"></p>' +
+          '</div>' +
+          '<span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant tabular-nums px-gutter-xs">' + formatTime() + '</span>' +
+          '</div>' +
+          '<img src="https://lh3.googleusercontent.com/aida/ALJJyrDKQbOfVVs1jaxyHVDhwYdNvdJaxIkU-PCwUAL2QVsB7YPcTnzTUVQSoA-IJcehyqjNu-8n0ZMJkym8kKoPGwpgDCpq66Q-kB0oLh8vEMYnmhQZ5StcCWgjfJC7ITTsORnwEfASg4_po6-ln6yqghf89FpAJm7W2mmVyHVE9zOAMS2YUCU11zgI4CVrt-0rM0782TiI_5QolJ-qE06IwQKbddOQdIr27ZyEQCE5MCwOLaGmQMQr" alt="Yavuz" class="w-8 h-8 rounded-full object-cover shrink-0 mb-5">';
+        wrapper.querySelector('p').textContent = text;
+        stream.insertBefore(wrapper, typing);
+        wrapper.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      }
+
+      function appendOutgoingMedia(src, label) {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'self-end flex items-end gap-gutter-sm max-w-[85%]';
+        wrapper.innerHTML =
+          '<div class="flex flex-col items-end gap-gutter-xs">' +
+          '<div class="bg-outgoing-bubble border border-outline-variant rounded-md rounded-tr-sm p-1.5 overflow-hidden">' +
+          '<img src="' + src + '" alt="' + label + '" class="w-44 h-44 rounded-sm object-cover">' +
+          '</div>' +
+          '<span class="font-label text-label-sm text-on-surface-variant tabular-nums px-gutter-xs">' + formatTime() + '</span>' +
+          '</div>' +
+          '<img src="https://lh3.googleusercontent.com/aida/ALJJyrDKQbOfVVs1jaxyHVDhwYdNvdJaxIkU-PCwUAL2QVsB7YPcTnzTUVQSoA-IJcehyqjNu-8n0ZMJkym8kKoPGwpgDCpq66Q-kB0oLh8vEMYnmhQZ5StcCWgjfJC7ITTsORnwEfASg4_po6-ln6yqghf89FpAJm7W2mmVyHVE9zOAMS2YUCU11zgI4CVrt-0rM0782TiI_5QolJ-qE06IwQKbddOQdIr27ZyEQCE5MCwOLaGmQMQr" alt="Yavuz" class="w-8 h-8 rounded-full object-cover shrink-0 mb-5">';
+        stream.insertBefore(wrapper, typing);
+        wrapper.scrollIntoView({ behavior: 'smooth', block: 'end' });
+        triggerReply();
+      }
+
+      function appendOutgoingLocation() {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'self-end flex items-end gap-gutter-sm max-w-[85%]';
+        wrapper.innerHTML =
+          '<div class="flex flex-col items-end gap-gutter-xs">' +
+          '<div class="bg-outgoing-bubble border border-primary/50 rounded-md rounded-tr-sm px-gutter-md py-gutter-sm flex items-center gap-gutter-sm">' +
+          '<span class="w-8 h-8 rounded-full bg-primary/15 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">location_on</span></span>' +
+          '<div><p class="font-label text-label-md text-on-surface">Kadıköy, İstanbul</p><span class="font-body text-body-sm text-on-surface-variant">Canlı konum paylaşıldı</span></div>' +
+          '</div>' +
+          '<span class="font-label text-label-sm text-on-surface-variant tabular-nums px-gutter-xs">' + formatTime() + '</span>' +
+          '</div>' +
+          '<img src="https://lh3.googleusercontent.com/aida/ALJJyrDKQbOfVVs1jaxyHVDhwYdNvdJaxIkU-PCwUAL2QVsB7YPcTnzTUVQSoA-IJcehyqjNu-8n0ZMJkym8kKoPGwpgDCpq66Q-kB0oLh8vEMYnmhQZ5StcCWgjfJC7ITTsORnwEfASg4_po6-ln6yqghf89FpAJm7W2mmVyHVE9zOAMS2YUCU11zgI4CVrt-0rM0782TiI_5QolJ-qE06IwQKbddOQdIr27ZyEQCE5MCwOLaGmQMQr" alt="Yavuz" class="w-8 h-8 rounded-full object-cover shrink-0 mb-5">';
+        stream.insertBefore(wrapper, typing);
+        wrapper.scrollIntoView({ behavior: 'smooth', block: 'end' });
+        triggerReply();
+      }
+
+      function appendOutgoingDocument(file) {
+        const sizeKB = Math.max(1, Math.round(file.size / 1024));
+        const sizeLabel = sizeKB >= 1024 ? (sizeKB / 1024).toFixed(1) + ' MB' : sizeKB + ' KB';
+        const wrapper = document.createElement('div');
+        wrapper.className = 'self-end flex items-end gap-gutter-sm max-w-[85%]';
+        wrapper.innerHTML =
+          '<div class="flex flex-col items-end gap-gutter-xs">' +
+          '<div class="bg-outgoing-bubble border border-outline-variant rounded-md rounded-tr-sm px-gutter-md py-gutter-sm flex items-center gap-gutter-sm">' +
+          '<span class="w-9 h-9 rounded-sm bg-primary/15 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[20px]">description</span></span>' +
+          '<div class="min-w-0"><p class="doc-name font-label text-label-md text-on-surface truncate max-w-[170px]"></p><span class="font-body text-label-sm text-on-surface-variant tabular-nums">' + sizeLabel + '</span></div>' +
+          '</div>' +
+          '<span class="font-label text-label-sm text-on-surface-variant tabular-nums px-gutter-xs">' + formatTime() + '</span>' +
+          '</div>' +
+          '<img src="https://lh3.googleusercontent.com/aida/ALJJyrDKQbOfVVs1jaxyHVDhwYdNvdJaxIkU-PCwUAL2QVsB7YPcTnzTUVQSoA-IJcehyqjNu-8n0ZMJkym8kKoPGwpgDCpq66Q-kB0oLh8vEMYnmhQZ5StcCWgjfJC7ITTsORnwEfASg4_po6-ln6yqghf89FpAJm7W2mmVyHVE9zOAMS2YUCU11zgI4CVrt-0rM0782TiI_5QolJ-qE06IwQKbddOQdIr27ZyEQCE5MCwOLaGmQMQr" alt="Yavuz" class="w-8 h-8 rounded-full object-cover shrink-0 mb-5">';
+        wrapper.querySelector('.doc-name').textContent = file.name;
+        stream.insertBefore(wrapper, typing);
+        wrapper.scrollIntoView({ behavior: 'smooth', block: 'end' });
+        triggerReply();
+      }
+
+      function appendOutgoingVoice() {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'self-end flex items-end gap-gutter-sm max-w-[85%]';
+        wrapper.innerHTML =
+          '<div class="flex items-center gap-gutter-md bg-outgoing-bubble border border-primary/50 rounded-full px-gutter-md py-gutter-sm">' +
+          '<button type="button" class="voice-play-btn w-8 h-8 rounded-full bg-primary text-on-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-body-md">play_arrow</span></button>' +
+          '<div class="flex items-center gap-gutter-xs h-5" aria-hidden="true">' +
+          '<span class="w-0.5 h-3 bg-primary rounded-full"></span><span class="w-0.5 h-5 bg-on-surface rounded-full"></span>' +
+          '<span class="w-0.5 h-2 bg-on-surface-variant rounded-full"></span><span class="w-0.5 h-4 bg-on-surface rounded-full"></span>' +
+          '<span class="w-0.5 h-3 bg-primary rounded-full"></span><span class="w-0.5 h-5 bg-on-surface rounded-full"></span>' +
+          '<span class="w-0.5 h-2 bg-on-surface-variant rounded-full"></span></div>' +
+          '<span class="font-label text-label-sm text-on-surface-variant tabular-nums">0:04</span>' +
+          '</div>' +
+          '<img src="https://lh3.googleusercontent.com/aida/ALJJyrDKQbOfVVs1jaxyHVDhwYdNvdJaxIkU-PCwUAL2QVsB7YPcTnzTUVQSoA-IJcehyqjNu-8n0ZMJkym8kKoPGwpgDCpq66Q-kB0oLh8vEMYnmhQZ5StcCWgjfJC7ITTsORnwEfASg4_po6-ln6yqghf89FpAJm7W2mmVyHVE9zOAMS2YUCU11zgI4CVrt-0rM0782TiI_5QolJ-qE06IwQKbddOQdIr27ZyEQCE5MCwOLaGmQMQr" alt="Yavuz" class="w-8 h-8 rounded-full object-cover shrink-0">';
+        stream.insertBefore(wrapper, typing);
+        wrapper.scrollIntoView({ behavior: 'smooth', block: 'end' });
+        triggerReply();
+      }
+
+      function appendIncoming(text) {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'self-start flex items-end gap-gutter-sm max-w-[85%]';
+        wrapper.innerHTML =
+          '<img src="https://lh3.googleusercontent.com/aida/ALJJyrAa1zwy00mSr-V6EpxzKzcyf0tib-AYjeLf3G5V4lsnFLWUHU4FC_PZy6FzUM_csdJAxZXyJAT-pS_z-O8cF4_-Zo40E8e0VJBWCCOhAx8x9z8dWyKRmGG-RPBPrXRQ6JtFrE8x6nPh5Chues6PDag7LTIQ4Kl60M92znVxjTtPgT_cGsbJ8eQ1WWde6vhqHJ_3W_KA03OjgcyQ3DXWBsy0e85SvEcyXtY7lJLXrwL5ULdO73ar" alt="Kelly Toy" class="w-8 h-8 rounded-full object-cover shrink-0 mb-5">' +
+          '<div class="flex flex-col gap-gutter-xs">' +
+          '<div class="bg-incoming-bubble text-on-incoming-bubble border border-outline-variant rounded-md rounded-bl-sm px-gutter-lg py-gutter-md">' +
+          '<p data-design-text-token="body-md" class="font-body text-body-md text-pretty"></p>' +
+          '</div>' +
+          '<div class="flex items-center justify-between gap-gutter-md px-gutter-xs text-on-surface-variant">' +
+          '<div class="flex items-center gap-gutter-sm">' +
+          '<button type="button" class="msg-react-btn hover:text-primary transition-colors"><span class="material-symbols-outlined text-body-sm" aria-hidden="true">thumb_up</span></button>' +
+          '<button type="button" class="msg-react-btn hover:text-highlight-yellow transition-colors"><span class="material-symbols-outlined text-body-sm" aria-hidden="true">thumb_down</span></button>' +
+          '</div>' +
+          '<span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant tabular-nums">' + formatTime() + '</span>' +
+          '</div></div>';
+        wrapper.querySelector('p').textContent = text;
+        stream.insertBefore(wrapper, typing);
+        wrapper.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      }
+
+      if (fileInput) {
+        fileInput.addEventListener('change', function () {
+          const file = fileInput.files && fileInput.files[0];
+          if (!file) return;
+          closeTrays();
+          appendOutgoingMedia(URL.createObjectURL(file), 'Paylaşılan fotoğraf');
+          fileInput.value = '';
+        });
+      }
+      if (docInput) {
+        docInput.addEventListener('change', function () {
+          const file = docInput.files && docInput.files[0];
+          if (!file) return;
+          closeTrays();
+          appendOutgoingDocument(file);
+          docInput.value = '';
+        });
+      }
+      if (quickPhotoBtn) {
+        quickPhotoBtn.addEventListener('click', function () {
+          closeTrays();
+          appendOutgoingMedia('https://lh3.googleusercontent.com/aida/ALJJyrD03V_C4jGwEBQn7l8Vv5dgAajYyYX7zuEO0D5Zqpoe-OaefS6_vSwOmNR5Us2hJFqd3bVxgvSDM3cT3sAdQFmpB5HO3PHjJfzsbbwENSwWqOa7FlPUCXnwssIySJNdN8dUTnE9OKuEO05QTbNn5SUE4qMqi8d0t6AMizfpRM0pebA99Q3hQ28uvOflCVnFa2Y8BulzqbVn0kMXM-__cAaPqblVxRB6CCL_u-37ai8v1NI04vNycdXXnzWE', 'Galeri fotoğrafı');
+        });
+      }
+      if (sendLocBtn) {
+        sendLocBtn.addEventListener('click', function () {
+          closeTrays();
+          appendOutgoingLocation();
+        });
+      }
+
+      if (micBtn) {
+        let isRecording = false;
+        micBtn.addEventListener('click', function () {
+          isRecording = !isRecording;
+          micBtn.setAttribute('aria-pressed', String(isRecording));
+          const icon = micBtn.querySelector('.material-symbols-outlined');
+          if (isRecording) {
+            micBtn.classList.remove('bg-surface-container', 'border-outline-variant', 'text-on-surface-variant');
+            micBtn.classList.add('bg-primary', 'border-primary', 'text-on-primary', 'animate-pulse');
+            if (icon) icon.textContent = 'stop';
+            input.placeholder = 'Ses kaydediliyor... durdurmak için dokun';
+          } else {
+            micBtn.classList.remove('bg-primary', 'border-primary', 'text-on-primary', 'animate-pulse');
+            micBtn.classList.add('bg-surface-container', 'border-outline-variant', 'text-on-surface-variant');
+            if (icon) icon.textContent = 'mic';
+            input.placeholder = 'Type your message...';
+            appendOutgoingVoice();
+          }
+        });
+      }
+
+      const replyBar = document.getElementById('dm-reply-bar');
+      const replyAuthor = document.getElementById('dm-reply-author');
+      const replyText = document.getElementById('dm-reply-text');
+      const replyCancel = document.getElementById('dm-reply-cancel');
+      let activeReply = null;
+
+      function setReply(author, text) {
+        activeReply = { author: author, text: text };
+        if (replyAuthor) replyAuthor.textContent = author;
+        if (replyText) replyText.textContent = text;
+        if (replyBar) replyBar.classList.remove('hidden');
+        input.focus();
+      }
+      function clearReply() {
+        activeReply = null;
+        if (replyBar) replyBar.classList.add('hidden');
+      }
+      if (replyCancel) replyCancel.addEventListener('click', clearReply);
+
+      const searchToggle = document.getElementById('dm-search-toggle');
+      const searchBar = document.getElementById('dm-search-bar');
+      const searchInput = document.getElementById('dm-search-input');
+      const searchCount = document.getElementById('dm-search-count');
+      const searchClose = document.getElementById('dm-search-close');
+
+      function filterMessages(query) {
+        const q = (query || '').trim().toLowerCase();
+        const rows = Array.from(stream.children).filter(function (el) {
+          return el.id !== 'typing-indicator' && el.querySelector('p');
+        });
+        let matches = 0;
+        rows.forEach(function (row) {
+          const text = row.textContent.toLowerCase();
+          const hit = !q || text.indexOf(q) !== -1;
+          row.classList.toggle('opacity-25', !hit);
+          if (q && hit) matches += 1;
+        });
+        if (searchCount) searchCount.textContent = q ? matches + ' sonuç' : '';
+      }
+
+      if (searchToggle && searchBar) {
+        searchToggle.addEventListener('click', function () {
+          const willOpen = searchBar.classList.contains('max-h-0');
+          searchBar.classList.toggle('max-h-0', !willOpen);
+          searchBar.classList.toggle('opacity-0', !willOpen);
+          searchBar.classList.toggle('max-h-20', willOpen);
+          searchBar.classList.toggle('opacity-100', willOpen);
+          searchToggle.setAttribute('aria-expanded', String(willOpen));
+          if (willOpen && searchInput) searchInput.focus();
+          if (!willOpen && searchInput) { searchInput.value = ''; filterMessages(''); }
+        });
+      }
+      if (searchClose && searchToggle) {
+        searchClose.addEventListener('click', function () {
+          if (searchToggle.getAttribute('aria-expanded') === 'true') searchToggle.click();
+        });
+      }
+      if (searchInput) {
+        searchInput.addEventListener('input', function () { filterMessages(searchInput.value); });
+      }
+
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        const val = input.value.trim();
+        if (!val) return;
+        closeTrays();
+        const quoted = activeReply;
+        appendOutgoing(val);
+        if (quoted) {
+          const lastBubble = typing.previousElementSibling;
+          const box = lastBubble ? lastBubble.querySelector('.bg-outgoing-bubble') : null;
+          if (box) {
+            const quoteEl = document.createElement('div');
+            quoteEl.className = 'mb-1.5 pl-2 border-l-2 border-primary text-xs';
+            quoteEl.innerHTML = '<span class="block font-label text-primary"></span><span class="block text-on-surface-variant truncate max-w-[200px]"></span>';
+            quoteEl.children[0].textContent = quoted.author;
+            quoteEl.children[1].textContent = quoted.text;
+            box.insertBefore(quoteEl, box.firstChild);
+          }
+          clearReply();
+        }
+        input.value = '';
+        input.focus();
+        triggerReply();
+      });
+
+      input.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          form.requestSubmit();
+        }
+      });
+
+      stream.addEventListener('click', function (e) {
+        const replyBtn = e.target.closest('.msg-reply-btn');
+        if (replyBtn) {
+          const row = replyBtn.closest('.self-start, .self-end');
+          const p = row ? row.querySelector('p') : null;
+          const isOutgoing = row && row.classList.contains('self-end');
+          if (p) setReply(isOutgoing ? 'Yavuz' : 'Kelly Toy', p.textContent.trim());
+          return;
+        }
+        const reactEl = e.target.closest('.msg-react-btn') || (e.target.classList.contains('material-symbols-outlined') && (e.target.textContent.trim() === 'thumb_up' || e.target.textContent.trim() === 'thumb_down') ? e.target : null);
+        if (reactEl) {
+          reactEl.classList.toggle('text-primary');
+        }
+        const playBtn = e.target.closest('.voice-play-btn') || e.target.closest('button[aria-label="Pause voice note"]') || e.target.closest('button[aria-label="Play voice note"]');
+        if (playBtn) {
+          const icon = playBtn.querySelector('.material-symbols-outlined');
+          const paused = icon.textContent.trim() === 'pause';
+          icon.textContent = paused ? 'play_arrow' : 'pause';
+          playBtn.setAttribute('aria-label', paused ? 'Play voice note' : 'Pause voice note');
+        }
+      });
+
+      stream.addEventListener('dblclick', function (e) {
+        const row = e.target.closest('.self-start, .self-end');
+        const p = row ? row.querySelector('p') : null;
+        if (p) setReply(row.classList.contains('self-end') ? 'Yavuz' : 'Kelly Toy', p.textContent.trim());
+      });
+    })();
+  </script>
+
+</body></html>

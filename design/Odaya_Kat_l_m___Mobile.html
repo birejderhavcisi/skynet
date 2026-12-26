@@ -1,0 +1,252 @@
+<!DOCTYPE html><html lang="tr" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Odaya Katıl — Mobile</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="bce63027fd59dd6e===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#FF0066',
+        'primary-hover': '#D90057',
+        'on-primary': '#1A1A1A',
+        'background': '#020305',
+        'on-background': '#FFFFFF',
+        'surface': '#020305',
+        'surface-elevated': '#0B0D10',
+        'surface-container': '#12141A',
+        'surface-container-high': '#1B1E26',
+        'on-surface': '#FFFFFF',
+        'on-surface-variant': '#B3B5B8',
+        'outline': '#6B7280',
+        'outline-variant': '#1F2229',
+        'outgoing-bubble': '#1B1E26',
+        'on-outgoing-bubble': '#FFFFFF',
+        'incoming-bubble': '#12141A',
+        'on-incoming-bubble': '#F3F4F6',
+        'highlight-yellow': '#FFDA07',
+        'on-highlight-yellow': '#020305',
+        'status-connected': '#22C55E',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '16px',
+        'md': '24px',
+        'lg': '28px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '20px',
+        'panel-pad': '24px',
+      },
+      fontFamily: {
+        'headline': ['"Poppins"', 'sans-serif'],
+        'body': ['"Poppins"', 'sans-serif'],
+        'label': ['"Poppins"', 'sans-serif'],
+      },
+      fontSize: {
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-md': ['16px', { lineHeight: '22px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'message-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'message-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'message-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    html { scroll-behavior: smooth; background-color: #020305; }
+    a, button { -webkit-tap-highlight-color: transparent; }
+    @view-transition { navigation: auto; }
+    @keyframes skynetPageIn {
+      from { opacity: 0.9; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes skynetLoaderOut {
+      0%, 80% { opacity: 1; visibility: visible; transform: scale(1); }
+      100% { opacity: 0; visibility: hidden; transform: scale(1.04); }
+    }
+    #skynet-page-loader {
+      display: none;
+    }
+    #skynet-page-loader.is-active {
+      display: flex;
+      animation: skynetLoaderOut 1800ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    body > div:first-of-type {
+      animation: skynetPageIn 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+  </style>
+</head>
+<body class="bg-background text-on-surface font-body antialiased selection:bg-primary selection:text-on-primary">
+
+  <aside id="skynet-page-loader" aria-hidden="true" class="fixed inset-0 z-[100] bg-background items-center justify-center pointer-events-none">
+    <div class="relative flex items-center justify-center w-20 h-20">
+      <span class="absolute inset-0 rounded-full border-2 border-primary/20 border-t-primary animate-spin"></span>
+      <span class="absolute inset-2 rounded-full bg-primary/10 blur-md"></span>
+      <img src="https://lh3.googleusercontent.com/aida/ALJJyrDIXyEO2YU1mw-ch2xcEnCOKcEvGhIxxUrPpFv22jtmCSOF8OWTMc_4jyZD1Vjhv7sGORB33k1uUBwP5Iyy8clSj0mt7uyY1Xb-R6qyoIJpejWYlKXtqxALRKTnlU-eDSTdGNcSRk_8YHkGBnF_LTKZwFcEZCmoW43lL5dSNt2RKasYoBOs44OKgeqjMX1comzb5cKYIxCoMkbN0ZoI7CCZtbFbSaVhZzoiwGCRgkBFI8o9jcDKnEe-Cd-EIf0" alt class="relative w-10 h-10 object-contain" data-stitch-original-src="8a86c7ac10cfe989===../../images/skynet_logo_minimal.png">
+    </div>
+  </aside>
+  <script>
+    (function () {
+      var loader = document.getElementById('skynet-page-loader');
+      var cameFromNav = false;
+      try {
+        if (window.name === 'skynet_nav') {
+          cameFromNav = true;
+          window.name = '';
+        }
+        if (sessionStorage.getItem('skynet_nav') === '1') {
+          cameFromNav = true;
+          sessionStorage.removeItem('skynet_nav');
+        }
+      } catch (_) {}
+      if (cameFromNav && loader) {
+        loader.classList.add('is-active');
+      }
+      document.addEventListener('click', function (e) {
+        var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+        if (a && a.getAttribute('href') && a.getAttribute('href').charAt(0) !== '#') {
+          try {
+            window.name = 'skynet_nav';
+            sessionStorage.setItem('skynet_nav', '1');
+          } catch (_) {}
+          if (loader) {
+            loader.classList.remove('is-active');
+            void loader.offsetWidth;
+            loader.classList.add('is-active');
+          }
+        }
+      }, true);
+    })();
+  </script>
+
+  <div class="min-h-screen w-full flex flex-col bg-background">
+
+    <!-- Upper Visual Hero Area -->
+    <div class="relative h-80 w-full overflow-hidden">
+      <img src="https://lh3.googleusercontent.com/aida/ALJJyrD03V_C4jGwEBQn7l8Vv5dgAajYyYX7zuEO0D5Zqpoe-OaefS6_vSwOmNR5Us2hJFqd3bVxgvSDM3cT3sAdQFmpB5HO3PHjJfzsbbwENSwWqOa7FlPUCXnwssIySJNdN8dUTnE9OKuEO05QTbNn5SUE4qMqi8d0t6AMizfpRM0pebA99Q3hQ28uvOflCVnFa2Y8BulzqbVn0kMXM-__cAaPqblVxRB6CCL_u-37ai8v1NI04vNycdXXnzWE" alt="Editorial magenta neon portrait" class="w-full h-full object-cover" data-stitch-original-src="5f7da6cb141e1d72===../../images/join_hero_magenta.jpg">
+      <div class="absolute inset-0 bg-gradient-to-b from-background/50 via-transparent to-background" aria-hidden="true"></div>
+
+      <!-- Status Bar Overlay -->
+      <div class="absolute top-0 left-0 right-0 flex items-center justify-between px-panel-pad pt-gutter-md pb-gutter-sm">
+        <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface tabular-nums">9:41</span>
+        <div class="flex items-center gap-gutter-xs text-on-surface">
+          <span class="material-symbols-outlined text-body-sm" aria-hidden="true">signal_cellular_alt</span>
+          <span class="material-symbols-outlined text-body-sm" aria-hidden="true">wifi</span>
+          <span class="material-symbols-outlined text-body-sm" aria-hidden="true">battery_full</span>
+        </div>
+      </div>
+
+      <!-- Top Bar -->
+      <header class="absolute top-10 left-0 right-0 flex items-center gap-gutter-md px-panel-pad">
+        <a href="AllRooms.html" aria-label="Odalara dön" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-background/60 backdrop-blur-sm border border-outline-variant text-on-surface hover:border-primary transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">arrow_back</span>
+        </a>
+        <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">Odaya Katıl</h1>
+      </header>
+    </div>
+
+    <!-- Lower Dark Card Sheet -->
+    <main class="flex-1 flex flex-col justify-between px-panel-pad pt-gutter-lg pb-panel-pad gap-gutter-xl bg-background">
+
+      <div class="flex flex-col gap-gutter-lg">
+        <p data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant text-center">
+          SkyNet Oda Erişimi
+        </p>
+
+        <!-- Room Card -->
+        <div class="relative rounded-lg bg-surface-container border border-outline-variant p-panel-pad flex flex-col gap-gutter-lg">
+          <div class="flex items-start justify-between gap-gutter-md">
+            <div class="flex flex-col gap-gutter-xs">
+              <span data-design-text-token="label-sm" class="inline-flex w-fit px-gutter-sm py-gutter-xs rounded-full bg-highlight-yellow text-on-highlight-yellow font-label text-label-sm">
+                Aktif / Sabit
+              </span>
+              <h2 data-design-text-token="headline-lg" class="font-headline text-headline-lg text-on-surface">#genel</h2>
+            </div>
+            <div class="text-right">
+              <span data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface tabular-nums">24 çevrimiçi</span>
+              <p data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">Anlık senkronizasyon</p>
+            </div>
+          </div>
+
+          <!-- Form Inputs -->
+          <div class="flex flex-col gap-gutter-md">
+            <label class="flex flex-col gap-gutter-xs">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Kullanıcı Adı</span>
+              <input type="text" value="@yavuz" class="w-full rounded-DEFAULT bg-surface-elevated border border-outline-variant px-gutter-lg py-gutter-md font-body text-body-md text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary">
+            </label>
+
+            <label class="flex flex-col gap-gutter-xs">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Oda Kodu</span>
+              <input type="text" value="#genel" class="w-full rounded-DEFAULT bg-surface-elevated border border-outline-variant px-gutter-lg py-gutter-md font-body text-body-md text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary">
+            </label>
+          </div>
+
+          <!-- Feature Checklist -->
+          <ul class="flex flex-col gap-gutter-sm pt-gutter-xs">
+            <li class="flex items-center gap-gutter-sm text-on-surface-variant">
+              <span class="material-symbols-outlined text-body-md text-primary" aria-hidden="true">check_circle</span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm">Anlık WebSocket mesaj iletimi</span>
+            </li>
+            <li class="flex items-center gap-gutter-sm text-on-surface-variant">
+              <span class="material-symbols-outlined text-body-md text-primary" aria-hidden="true">check_circle</span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm">Sabitlenen oda geçmişi ve çevrimiçi durumu</span>
+            </li>
+            <li class="flex items-center gap-gutter-sm text-on-surface-variant">
+              <span class="material-symbols-outlined text-body-md text-primary" aria-hidden="true">check_circle</span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm">Sade ve hızlı bireysel sohbetler</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- Full-Width Pill #FF0066 Primary CTA -->
+      <a href="RoomChatThread.html" class="w-full inline-flex items-center justify-center py-gutter-lg rounded-full bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg transition-colors duration-state-change">
+        <span data-design-text-token="label-lg">Odaya Katıl</span>
+      </a>
+
+    </main>
+
+  </div>
+
+
+
+</body></html>

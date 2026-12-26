@@ -1,0 +1,299 @@
+<!DOCTYPE html><html lang="tr" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Odalar — Electric Violet</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="bce63027fd59dd6e===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#FF0066',
+        'primary-hover': '#D90057',
+        'on-primary': '#1A1A1A',
+        'background': '#020305',
+        'on-background': '#FFFFFF',
+        'surface': '#020305',
+        'surface-elevated': '#0B0D10',
+        'surface-container': '#12141A',
+        'surface-container-high': '#1B1E26',
+        'on-surface': '#FFFFFF',
+        'on-surface-variant': '#B3B5B8',
+        'outline': '#6B7280',
+        'outline-variant': '#1F2229',
+        'outgoing-bubble': '#1B1E26',
+        'on-outgoing-bubble': '#FFFFFF',
+        'incoming-bubble': '#12141A',
+        'on-incoming-bubble': '#F3F4F6',
+        'highlight-yellow': '#FFDA07',
+        'on-highlight-yellow': '#020305',
+        'status-connected': '#22C55E',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '16px',
+        'md': '24px',
+        'lg': '28px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '20px',
+        'panel-pad': '24px',
+      },
+      fontFamily: {
+        'headline': ['"Poppins"', 'sans-serif'],
+        'body': ['"Poppins"', 'sans-serif'],
+        'label': ['"Poppins"', 'sans-serif'],
+      },
+      fontSize: {
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-md': ['16px', { lineHeight: '22px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'message-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'message-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'message-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    html { scroll-behavior: smooth; }
+    a, button { -webkit-tap-highlight-color: transparent; }
+  </style>
+</head>
+<body class="bg-[#06050A] text-[#F8FAFC] font-body antialiased selection:bg-[#8B5CF6] selection:text-white">
+
+  <div class="min-h-screen w-full flex flex-col bg-[#0D0A1A]">
+
+    <!-- Top Header Area with Centered Soft Violet Radial Glow -->
+    <div class="w-full bg-[radial-gradient(ellipse_80%_95%_at_50%_15%,rgba(139,92,246,0.28)_0%,rgba(56,189,248,0.08)_48%,transparent_82%)]">
+      <!-- iOS-style Status Bar -->
+      <div class="flex items-center justify-between px-panel-pad pt-gutter-md pb-gutter-sm">
+        <span data-design-text-token="label-md" class="font-label text-label-md text-[#F8FAFC] tabular-nums">9:41</span>
+        <div class="flex items-center gap-gutter-xs text-[#F8FAFC]">
+          <span class="material-symbols-outlined text-body-sm" aria-hidden="true">signal_cellular_alt</span>
+          <span class="material-symbols-outlined text-body-sm" aria-hidden="true">wifi</span>
+          <span class="material-symbols-outlined text-body-sm" aria-hidden="true">battery_full</span>
+        </div>
+      </div>
+
+      <!-- Top Header -->
+      <header class="flex items-center justify-between px-panel-pad pt-gutter-sm pb-gutter-xl">
+        <h1 data-design-text-token="headline-lg" class="font-headline text-headline-lg font-light text-[#F8FAFC]">SkyNet</h1>
+        <button type="button" aria-label="Bildirimler" class="inline-flex items-center justify-center w-11 h-11 rounded-full bg-[#1E1933]/70 border border-[#2E274D] text-[#F8FAFC] hover:border-[#8B5CF6] active:scale-95 transition-all duration-state-change">
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">notifications</span>
+        </button>
+      </header>
+    </div>
+
+    <!-- Rounded-Top Deep Obsidian Content Sheet -->
+    <div class="flex-1 flex flex-col bg-[#06050A] rounded-t-lg pt-gutter-xl">
+
+      <!-- Search & Category Chips -->
+      <div class="px-panel-pad pb-gutter-lg flex flex-col gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm">
+          <div class="relative flex-1 flex items-center">
+            <span class="material-symbols-outlined text-[#A5A1C2] absolute left-4 pointer-events-none text-body-md" aria-hidden="true">search</span>
+            <label for="rooms-search" class="sr-only">Oda veya konu ara</label>
+            <input id="rooms-search" type="search" placeholder="Oda veya konu ara..." class="w-full rounded-full bg-[#141122] border border-[#2E274D] pl-11 pr-4 py-gutter-md font-body text-body-sm text-[#F8FAFC] placeholder:text-[#A5A1C2] focus:outline-none focus:border-[#8B5CF6] focus:ring-1 focus:ring-[#8B5CF6] transition-colors duration-state-change">
+          </div>
+          <a href="../mobile-chat/JoinRoomSheet.html" aria-label="Odaya katıl" class="inline-flex items-center justify-center h-11 px-gutter-lg rounded-full bg-[#8B5CF6] hover:bg-[#7C3AED] text-white font-label text-label-sm shrink-0 active:scale-95 transition-all duration-state-change">
+            + Katıl
+          </a>
+        </div>
+
+        <div class="flex items-center gap-gutter-sm" role="tablist" aria-label="Oda kategorileri">
+          <button type="button" data-category="all" aria-selected="true" class="room-filter-btn px-gutter-lg py-gutter-sm rounded-full bg-[#8B5CF6] text-white font-label text-label-sm transition-all duration-state-change">Tümü</button>
+          <button type="button" data-category="popular" aria-selected="false" class="room-filter-btn px-gutter-lg py-gutter-sm rounded-full bg-[#141122] border border-[#2E274D] text-[#A5A1C2] hover:text-[#F8FAFC] font-label text-label-sm transition-all duration-state-change">Popüler</button>
+          <button type="button" data-category="interest" aria-selected="false" class="room-filter-btn px-gutter-lg py-gutter-sm rounded-full bg-[#141122] border border-[#2E274D] text-[#A5A1C2] hover:text-[#F8FAFC] font-label text-label-sm transition-all duration-state-change">İlgi Alanları</button>
+        </div>
+      </div>
+
+      <!-- All Joinable Rooms -->
+      <main class="flex-1 overflow-y-auto px-panel-pad pb-24 flex flex-col gap-gutter-md">
+        <div class="flex items-center justify-between">
+          <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-[#F8FAFC]">Tüm Odalar</h2>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-[#A5A1C2] tabular-nums">6 oda aktif</span>
+        </div>
+
+        <div class="flex flex-col gap-gutter-md">
+          <a href="../mobile-chat/RoomChatThread.html" data-room-row="genel genel sohbet" data-category="popular" class="flex items-center gap-gutter-md p-gutter-md rounded-md bg-[#141122] border border-[#2E274D] hover:border-[#8B5CF6]/70 active:scale-[0.985] transition-all duration-state-change">
+            <span class="relative w-12 h-12 rounded-full bg-[#1E1933] border border-[#2E274D] flex items-center justify-center shrink-0 font-headline text-headline-md text-[#38BDF8]">
+              #
+              <span class="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[#22C55E] border-2 border-[#141122]"></span>
+            </span>
+            <div class="flex-1 min-w-0 flex flex-col gap-gutter-xs">
+              <div class="flex items-center gap-gutter-xs">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg text-[#F8FAFC]">#genel</span>
+                <span data-design-text-token="label-sm" class="px-gutter-xs rounded-full bg-[#38BDF8] text-[#06050A] font-label text-label-sm">Pinned</span>
+              </div>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-[#A5A1C2] truncate">Herkesin buluştuğu ana sohbet odası</p>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-[#A5A1C2] tabular-nums">24 kişi aktif</span>
+            </div>
+            <span class="inline-flex items-center justify-center min-w-[24px] h-6 px-gutter-sm rounded-full bg-[#8B5CF6] text-white font-label text-label-sm tabular-nums shrink-0">Aç</span>
+          </a>
+
+          <a href="../mobile-chat/JoinRoomSheet.html" data-room-row="sohbet gece tanisma" data-category="popular" class="flex items-center gap-gutter-md p-gutter-md rounded-md bg-[#141122] border border-[#2E274D] hover:border-[#8B5CF6]/70 active:scale-[0.985] transition-all duration-state-change">
+            <span class="relative w-12 h-12 rounded-full bg-[#1E1933] border border-[#2E274D] flex items-center justify-center shrink-0 text-[#F8FAFC]">
+              <span class="material-symbols-outlined text-[22px]" aria-hidden="true">forum</span>
+              <span class="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[#22C55E] border-2 border-[#141122]"></span>
+            </span>
+            <div class="flex-1 min-w-0 flex flex-col gap-gutter-xs">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg text-[#F8FAFC]">#sohbet</span>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-[#A5A1C2] truncate">Gece sohbeti &amp; tanışma</p>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-[#A5A1C2] tabular-nums">18 kişi aktif</span>
+            </div>
+            <span data-design-text-token="label-sm" class="inline-flex items-center justify-center h-7 px-3 rounded-full bg-[#1E1933] border border-[#2E274D] text-[#F8FAFC] font-label text-label-sm shrink-0">Katıl</span>
+          </a>
+
+          <a href="../mobile-chat/JoinRoomSheet.html" data-room-row="muzik playlist sarki" data-category="interest" class="flex items-center gap-gutter-md p-gutter-md rounded-md bg-[#141122] border border-[#2E274D] hover:border-[#8B5CF6]/70 active:scale-[0.985] transition-all duration-state-change">
+            <span class="relative w-12 h-12 rounded-full bg-[#1E1933] border border-[#2E274D] flex items-center justify-center shrink-0 text-[#F8FAFC]">
+              <span class="material-symbols-outlined text-[22px]" aria-hidden="true">music_note</span>
+              <span class="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[#22C55E] border-2 border-[#141122]"></span>
+            </span>
+            <div class="flex-1 min-w-0 flex flex-col gap-gutter-xs">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg text-[#F8FAFC]">#müzik</span>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-[#A5A1C2] truncate">Yeni çıkanlar &amp; playlist paylaşımı</p>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-[#A5A1C2] tabular-nums">12 kişi aktif</span>
+            </div>
+            <span data-design-text-token="label-sm" class="inline-flex items-center justify-center h-7 px-3 rounded-full bg-[#1E1933] border border-[#2E274D] text-[#F8FAFC] font-label text-label-sm shrink-0">Katıl</span>
+          </a>
+
+          <a href="../mobile-chat/JoinRoomSheet.html" data-room-row="oyun takim gaming" data-category="interest" class="flex items-center gap-gutter-md p-gutter-md rounded-md bg-[#141122] border border-[#2E274D] hover:border-[#8B5CF6]/70 active:scale-[0.985] transition-all duration-state-change">
+            <span class="relative w-12 h-12 rounded-full bg-[#1E1933] border border-[#2E274D] flex items-center justify-center shrink-0 text-[#F8FAFC]">
+              <span class="material-symbols-outlined text-[22px]" aria-hidden="true">sports_esports</span>
+              <span class="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[#22C55E] border-2 border-[#141122]"></span>
+            </span>
+            <div class="flex-1 min-w-0 flex flex-col gap-gutter-xs">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg text-[#F8FAFC]">#oyun</span>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-[#A5A1C2] truncate">Takım arkadaşı arayanlar</p>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-[#A5A1C2] tabular-nums">9 kişi aktif</span>
+            </div>
+            <span data-design-text-token="label-sm" class="inline-flex items-center justify-center h-7 px-3 rounded-full bg-[#1E1933] border border-[#2E274D] text-[#F8FAFC] font-label text-label-sm shrink-0">Katıl</span>
+          </a>
+
+          <a href="../mobile-chat/JoinRoomSheet.html" data-room-row="tasarim ui ux" data-category="interest" class="flex items-center gap-gutter-md p-gutter-md rounded-md bg-[#141122] border border-[#2E274D] hover:border-[#8B5CF6]/70 active:scale-[0.985] transition-all duration-state-change">
+            <span class="relative w-12 h-12 rounded-full bg-[#1E1933] border border-[#2E274D] flex items-center justify-center shrink-0 text-[#F8FAFC]">
+              <span class="material-symbols-outlined text-[22px]" aria-hidden="true">palette</span>
+              <span class="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[#22C55E] border-2 border-[#141122]"></span>
+            </span>
+            <div class="flex-1 min-w-0 flex flex-col gap-gutter-xs">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg text-[#F8FAFC]">#tasarım</span>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-[#A5A1C2] truncate">UI/UX fikirleri &amp; portfolyo yorumları</p>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-[#A5A1C2] tabular-nums">7 kişi aktif</span>
+            </div>
+            <span data-design-text-token="label-sm" class="inline-flex items-center justify-center h-7 px-3 rounded-full bg-[#1E1933] border border-[#2E274D] text-[#F8FAFC] font-label text-label-sm shrink-0">Katıl</span>
+          </a>
+
+          <a href="../mobile-chat/JoinRoomSheet.html" data-room-row="teknoloji yazilim yapay zeka" data-category="popular" class="flex items-center gap-gutter-md p-gutter-md rounded-md bg-[#141122] border border-[#2E274D] hover:border-[#8B5CF6]/70 active:scale-[0.985] transition-all duration-state-change">
+            <span class="relative w-12 h-12 rounded-full bg-[#1E1933] border border-[#2E274D] flex items-center justify-center shrink-0 text-[#F8FAFC]">
+              <span class="material-symbols-outlined text-[22px]" aria-hidden="true">code</span>
+              <span class="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[#22C55E] border-2 border-[#141122]"></span>
+            </span>
+            <div class="flex-1 min-w-0 flex flex-col gap-gutter-xs">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg text-[#F8FAFC]">#teknoloji</span>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-[#A5A1C2] truncate">Yazılım, yapay zeka ve yeni araçlar</p>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-[#A5A1C2] tabular-nums">15 kişi aktif</span>
+            </div>
+            <span data-design-text-token="label-sm" class="inline-flex items-center justify-center h-7 px-3 rounded-full bg-[#1E1933] border border-[#2E274D] text-[#F8FAFC] font-label text-label-sm shrink-0">Katıl</span>
+          </a>
+        </div>
+      </main>
+
+      <!-- Bottom Tab Bar -->
+      <nav aria-label="Primary navigation" class="fixed bottom-0 inset-x-0 z-20 grid grid-cols-4 items-center px-gutter-sm py-gutter-md bg-[#06050A]/65 backdrop-blur-md border-t border-[#2E274D]/80">
+        <a href="../mobile-chat-cards/ChatListCards.html" class="flex flex-col items-center justify-center gap-gutter-xs text-[#A5A1C2] hover:text-[#F8FAFC] active:scale-95 transition-all duration-state-change">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true" style="font-variation-settings: &#39;FILL&#39; 0, &#39;wght&#39; 300;">home</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Home</span>
+        </a>
+        <a href="../mobile-chat/AllChats.html" class="flex flex-col items-center justify-center gap-gutter-xs text-[#A5A1C2] hover:text-[#F8FAFC] active:scale-95 transition-all duration-state-change">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true" style="font-variation-settings: &#39;FILL&#39; 0, &#39;wght&#39; 300;">sms</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Chats</span>
+        </a>
+        <a href="AllRoomsViolet.html" aria-current="page" class="relative flex flex-col items-center justify-center gap-gutter-xs text-[#F8FAFC] active:scale-95 transition-transform duration-state-change">
+          <span aria-hidden="true" class="pointer-events-none absolute -top-gutter-md left-1/2 -translate-x-1/2 w-24 h-16 bg-[radial-gradient(ellipse_75%_80%_at_50%_0%,rgba(139,92,246,0.45)_0%,rgba(139,92,246,0.14)_45%,transparent_80%)]"></span>
+          <span class="material-symbols-outlined relative text-headline-md text-[#F8FAFC]" aria-hidden="true" style="font-variation-settings: &#39;FILL&#39; 1, &#39;wght&#39; 400;">forum</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm relative text-[#F8FAFC]">Rooms</span>
+        </a>
+        <a href="../mobile-chat/ProfileSettings.html" class="flex flex-col items-center justify-center gap-gutter-xs text-[#A5A1C2] hover:text-[#F8FAFC] active:scale-95 transition-all duration-state-change">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true" style="font-variation-settings: &#39;FILL&#39; 0, &#39;wght&#39; 300;">person</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Profile</span>
+        </a>
+      </nav>
+    </div>
+
+  </div>
+
+  <script>
+    (function () {
+      const searchInput = document.getElementById('rooms-search');
+      const filterBtns = document.querySelectorAll('.room-filter-btn');
+      const rows = document.querySelectorAll('[data-room-row]');
+      let activeCat = 'all';
+
+      function applyFilters() {
+        const q = searchInput.value.trim().toLowerCase();
+        rows.forEach(function (row) {
+          const matchesQuery = !q || row.getAttribute('data-room-row').includes(q);
+          const matchesCat = activeCat === 'all' || row.getAttribute('data-category') === activeCat;
+          row.hidden = !(matchesQuery && matchesCat);
+        });
+      }
+
+      searchInput.addEventListener('input', applyFilters);
+
+      filterBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          activeCat = btn.getAttribute('data-category');
+          filterBtns.forEach(function (b) {
+            b.setAttribute('aria-selected', 'false');
+            b.classList.remove('bg-[#8B5CF6]', 'text-white');
+            b.classList.add('bg-[#141122]', 'border', 'border-[#2E274D]', 'text-[#A5A1C2]');
+          });
+          btn.setAttribute('aria-selected', 'true');
+          btn.classList.remove('bg-[#141122]', 'border', 'border-[#2E274D]', 'text-[#A5A1C2]');
+          btn.classList.add('bg-[#8B5CF6]', 'text-white');
+          applyFilters();
+        });
+      });
+    })();
+  </script>
+
+
+
+</body></html>

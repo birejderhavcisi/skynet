@@ -1,0 +1,291 @@
+<!DOCTYPE html><html lang="tr" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Giriş &amp; Kayıt — Mobile</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="bce63027fd59dd6e===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#FF0066',
+        'primary-hover': '#D90057',
+        'on-primary': '#1A1A1A',
+        'background': '#020305',
+        'on-background': '#FFFFFF',
+        'surface': '#020305',
+        'surface-elevated': '#0B0D10',
+        'surface-container': '#12141A',
+        'surface-container-high': '#1B1E26',
+        'on-surface': '#FFFFFF',
+        'on-surface-variant': '#B3B5B8',
+        'outline': '#6B7280',
+        'outline-variant': '#1F2229',
+        'outgoing-bubble': '#1B1E26',
+        'on-outgoing-bubble': '#FFFFFF',
+        'incoming-bubble': '#12141A',
+        'on-incoming-bubble': '#F3F4F6',
+        'highlight-yellow': '#FFDA07',
+        'on-highlight-yellow': '#020305',
+        'status-connected': '#22C55E',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '16px',
+        'md': '24px',
+        'lg': '28px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '20px',
+        'panel-pad': '24px',
+      },
+      fontFamily: {
+        'headline': ['"Poppins"', 'sans-serif'],
+        'body': ['"Poppins"', 'sans-serif'],
+        'label': ['"Poppins"', 'sans-serif'],
+      },
+      fontSize: {
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-md': ['16px', { lineHeight: '22px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'message-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'message-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'message-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    html { scroll-behavior: smooth; background-color: #020305; }
+    a, button { -webkit-tap-highlight-color: transparent; }
+    @keyframes skynetPageIn {
+      from { opacity: 0.9; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes skynetLoaderOut {
+      0%, 80% { opacity: 1; visibility: visible; transform: scale(1); }
+      100% { opacity: 0; visibility: hidden; transform: scale(1.04); }
+    }
+    #skynet-page-loader { display: none; }
+    #skynet-page-loader.is-active {
+      display: flex;
+      animation: skynetLoaderOut 1800ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    body > div:first-of-type {
+      animation: skynetPageIn 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+  </style>
+</head>
+<body class="bg-background text-on-surface font-body antialiased selection:bg-primary selection:text-on-primary">
+
+  <aside id="skynet-page-loader" aria-hidden="true" class="fixed inset-0 z-[100] bg-background items-center justify-center pointer-events-none">
+    <div class="relative flex items-center justify-center w-20 h-20">
+      <span class="absolute inset-0 rounded-full border-2 border-primary/20 border-t-primary animate-spin"></span>
+      <span class="absolute inset-2 rounded-full bg-primary/10 blur-md"></span>
+      <img src="https://lh3.googleusercontent.com/aida/ALJJyrDIXyEO2YU1mw-ch2xcEnCOKcEvGhIxxUrPpFv22jtmCSOF8OWTMc_4jyZD1Vjhv7sGORB33k1uUBwP5Iyy8clSj0mt7uyY1Xb-R6qyoIJpejWYlKXtqxALRKTnlU-eDSTdGNcSRk_8YHkGBnF_LTKZwFcEZCmoW43lL5dSNt2RKasYoBOs44OKgeqjMX1comzb5cKYIxCoMkbN0ZoI7CCZtbFbSaVhZzoiwGCRgkBFI8o9jcDKnEe-Cd-EIf0" alt class="relative w-10 h-10 object-contain" data-stitch-original-src="8a86c7ac10cfe989===../../images/skynet_logo_minimal.png">
+    </div>
+  </aside>
+  <script>
+    (function () {
+      var loader = document.getElementById('skynet-page-loader');
+      var cameFromNav = false;
+      try {
+        if (window.name === 'skynet_nav') { cameFromNav = true; window.name = ''; }
+        if (sessionStorage.getItem('skynet_nav') === '1') { cameFromNav = true; sessionStorage.removeItem('skynet_nav'); }
+      } catch (_) {}
+      if (cameFromNav && loader) { loader.classList.add('is-active'); }
+      document.addEventListener('click', function (e) {
+        var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+        if (a && a.getAttribute('href') && a.getAttribute('href').charAt(0) !== '#') {
+          try { window.name = 'skynet_nav'; sessionStorage.setItem('skynet_nav', '1'); } catch (_) {}
+          if (loader) { loader.classList.remove('is-active'); void loader.offsetWidth; loader.classList.add('is-active'); }
+        }
+      }, true);
+    })();
+  </script>
+
+  <div class="relative min-h-screen w-full flex flex-col justify-between bg-background overflow-hidden">
+    <div class="absolute inset-x-0 top-0 h-80 bg-[radial-gradient(ellipse_75%_65%_at_50%_0%,rgba(255,0,102,0.18),transparent)] pointer-events-none"></div>
+
+    <!-- iOS-style Status Bar -->
+    <div class="relative z-10 flex items-center justify-between px-panel-pad pt-gutter-md pb-gutter-sm">
+      <span class="font-label text-label-md text-on-surface tabular-nums">9:41</span>
+      <div class="flex items-center gap-gutter-xs text-on-surface">
+        <span class="material-symbols-outlined text-body-sm" aria-hidden="true">signal_cellular_alt</span>
+        <span class="material-symbols-outlined text-body-sm" aria-hidden="true">wifi</span>
+        <span class="material-symbols-outlined text-body-sm" aria-hidden="true">battery_full</span>
+      </div>
+    </div>
+
+    <main class="relative z-10 flex-1 flex flex-col justify-center px-panel-pad py-gutter-xl gap-gutter-xl">
+      <!-- Brand Hero -->
+      <div class="flex flex-col items-center text-center gap-gutter-md">
+        <div class="relative flex items-center justify-center w-20 h-20 rounded-lg bg-surface-container border border-outline-variant shadow-lg">
+          <span class="absolute inset-1 rounded-md bg-primary/15 blur-md" aria-hidden="true"></span>
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrDIXyEO2YU1mw-ch2xcEnCOKcEvGhIxxUrPpFv22jtmCSOF8OWTMc_4jyZD1Vjhv7sGORB33k1uUBwP5Iyy8clSj0mt7uyY1Xb-R6qyoIJpejWYlKXtqxALRKTnlU-eDSTdGNcSRk_8YHkGBnF_LTKZwFcEZCmoW43lL5dSNt2RKasYoBOs44OKgeqjMX1comzb5cKYIxCoMkbN0ZoI7CCZtbFbSaVhZzoiwGCRgkBFI8o9jcDKnEe-Cd-EIf0" alt="SkyNet" class="relative w-12 h-12 object-contain" data-stitch-original-src="8a86c7ac10cfe989===../../images/skynet_logo_minimal.png">
+        </div>
+        <div class="flex flex-col gap-1">
+          <h1 class="font-headline text-[28px] leading-tight font-light tracking-tight text-on-surface">SkyNet</h1>
+          <p id="auth-subtitle" class="font-body text-body-sm text-on-surface-variant">Odalarına ve sohbetlerine anında bağlan.</p>
+        </div>
+      </div>
+
+      <!-- Mode Switcher -->
+      <div role="tablist" aria-label="Hesap modu" class="grid grid-cols-2 p-1 rounded-full bg-surface-container border border-outline-variant">
+        <button id="tab-login" type="button" role="tab" aria-selected="true" class="py-2.5 rounded-full bg-surface-container-high text-on-surface font-label text-label-md border border-primary/50 transition-all">Giriş Yap</button>
+        <button id="tab-register" type="button" role="tab" aria-selected="false" class="py-2.5 rounded-full text-on-surface-variant font-label text-label-md border border-transparent transition-all">Kayıt Ol</button>
+      </div>
+
+      <!-- Auth Form -->
+      <form id="auth-form" class="flex flex-col gap-gutter-md">
+        <div id="register-name-wrap" class="hidden flex-col gap-gutter-xs">
+          <label for="auth-name" class="font-label text-label-sm text-on-surface-variant px-1">Görünen Ad</label>
+          <input id="auth-name" type="text" placeholder="Örn. Yavuz" class="w-full rounded-full bg-surface-container border border-outline-variant px-4 py-3 font-body text-body-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:border-primary">
+        </div>
+
+        <div class="flex flex-col gap-gutter-xs">
+          <label for="auth-email" class="font-label text-label-sm text-on-surface-variant px-1">Kullanıcı Adı veya E-posta</label>
+          <input id="auth-email" type="text" required value="@yavuz" placeholder="@kullanici veya e-posta" class="w-full rounded-full bg-surface-container border border-outline-variant px-4 py-3 font-body text-body-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:border-primary">
+        </div>
+
+        <div class="flex flex-col gap-gutter-xs">
+          <label for="auth-password" class="font-label text-label-sm text-on-surface-variant px-1">Şifre</label>
+          <div class="relative flex items-center">
+            <input id="auth-password" type="password" required value="skynet2026" placeholder="••••••••" class="w-full rounded-full bg-surface-container border border-outline-variant pl-4 pr-11 py-3 font-body text-body-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:border-primary">
+            <button id="toggle-pass" type="button" aria-label="Şifreyi göster" class="absolute right-3 text-on-surface-variant hover:text-on-surface p-1">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">visibility</span>
+            </button>
+          </div>
+        </div>
+
+        <button id="auth-submit-btn" type="submit" class="mt-gutter-xs w-full rounded-full bg-primary hover:bg-primary-hover text-white font-label font-semibold text-label-lg py-3.5 active:scale-[0.98] transition-all">Giriş Yap</button>
+      </form>
+
+      <div class="flex items-center gap-gutter-sm">
+        <span class="h-px flex-1 bg-outline-variant"></span>
+        <span class="font-label text-label-sm text-on-surface-variant">veya</span>
+        <span class="h-px flex-1 bg-outline-variant"></span>
+      </div>
+
+      <a href="../mobile-chat-cards/ChatListCards.html" class="w-full inline-flex items-center justify-center gap-gutter-sm py-3 px-4 rounded-full bg-surface-container border border-outline-variant text-on-surface hover:border-primary/60 active:scale-[0.98] transition-all font-label text-label-md">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrDKQbOfVVs1jaxyHVDhwYdNvdJaxIkU-PCwUAL2QVsB7YPcTnzTUVQSoA-IJcehyqjNu-8n0ZMJkym8kKoPGwpgDCpq66Q-kB0oLh8vEMYnmhQZ5StcCWgjfJC7ITTsORnwEfASg4_po6-ln6yqghf89FpAJm7W2mmVyHVE9zOAMS2YUCU11zgI4CVrt-0rM0782TiI_5QolJ-qE06IwQKbddOQdIr27ZyEQCE5MCwOLaGmQMQr" alt class="w-6 h-6 rounded-full object-cover" data-stitch-original-src="7d9c21f0fa0ed58d===../../images/avatar_arnova.jpg">
+        <span>Yavuz (@yavuz) olarak devam et</span>
+      </a>
+    </main>
+
+    <footer class="relative z-10 px-panel-pad pb-gutter-xl text-center">
+      <p class="font-body text-label-sm text-on-surface-variant">SkyNet Neon Noir · Uçtan uca şifreli sohbet</p>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      const tabLogin = document.getElementById('tab-login');
+      const tabRegister = document.getElementById('tab-register');
+      const nameWrap = document.getElementById('register-name-wrap');
+      const nameInput = document.getElementById('auth-name');
+      const emailInput = document.getElementById('auth-email');
+      const submitBtn = document.getElementById('auth-submit-btn');
+      const subtitle = document.getElementById('auth-subtitle');
+      const passInput = document.getElementById('auth-password');
+      const togglePass = document.getElementById('toggle-pass');
+      const form = document.getElementById('auth-form');
+      const loader = document.getElementById('skynet-page-loader');
+      let registerMode = false;
+
+      function setMode(isReg) {
+        registerMode = isReg;
+        tabLogin.setAttribute('aria-selected', String(!isReg));
+        tabRegister.setAttribute('aria-selected', String(isReg));
+        if (nameInput) nameInput.required = isReg;
+        if (isReg) {
+          tabRegister.classList.add('bg-surface-container-high', 'text-on-surface', 'border-primary/50');
+          tabRegister.classList.remove('text-on-surface-variant', 'border-transparent');
+          tabLogin.classList.remove('bg-surface-container-high', 'text-on-surface', 'border-primary/50');
+          tabLogin.classList.add('text-on-surface-variant', 'border-transparent');
+          nameWrap.classList.remove('hidden');
+          nameWrap.classList.add('flex');
+          submitBtn.textContent = 'Hesap Oluştur';
+          subtitle.textContent = 'Yeni profilini oluştur ve odalara katıl.';
+        } else {
+          tabLogin.classList.add('bg-surface-container-high', 'text-on-surface', 'border-primary/50');
+          tabLogin.classList.remove('text-on-surface-variant', 'border-transparent');
+          tabRegister.classList.remove('bg-surface-container-high', 'text-on-surface', 'border-primary/50');
+          tabRegister.classList.add('text-on-surface-variant', 'border-transparent');
+          nameWrap.classList.add('hidden');
+          nameWrap.classList.remove('flex');
+          submitBtn.textContent = 'Giriş Yap';
+          subtitle.textContent = 'Odalarına ve sohbetlerine anında bağlan.';
+        }
+      }
+
+      tabLogin.addEventListener('click', function () { setMode(false); });
+      tabRegister.addEventListener('click', function () { setMode(true); });
+
+      if (togglePass && passInput) {
+        togglePass.addEventListener('click', function () {
+          const showing = passInput.type === 'text';
+          passInput.type = showing ? 'password' : 'text';
+          const icon = togglePass.querySelector('.material-symbols-outlined');
+          if (icon) icon.textContent = showing ? 'visibility' : 'visibility_off';
+        });
+      }
+
+      if (form) {
+        form.addEventListener('submit', function (e) {
+          e.preventDefault();
+          if (registerMode && nameInput && nameInput.value.trim()) {
+            try {
+              const prev = JSON.parse(localStorage.getItem('skynet_profile_state') || '{}');
+              prev.name = nameInput.value.trim();
+              if (emailInput && emailInput.value.trim()) {
+                prev.bio = emailInput.value.trim() + ' · SkyNet üyesi';
+              }
+              localStorage.setItem('skynet_profile_state', JSON.stringify(prev));
+            } catch (_) {}
+          }
+          try { window.name = 'skynet_nav'; sessionStorage.setItem('skynet_nav', '1'); } catch (_) {}
+          if (loader) { loader.classList.remove('is-active'); void loader.offsetWidth; loader.classList.add('is-active'); }
+          window.location.href = '../mobile-chat-cards/ChatListCards.html';
+        });
+      }
+    })();
+  </script>
+
+</body></html>

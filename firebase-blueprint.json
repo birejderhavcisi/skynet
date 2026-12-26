@@ -1,0 +1,849 @@
+{
+  "entities": {
+    "UserPublic": {
+      "title": "UserPublic",
+      "description": "Publicly visible SkyNet profile (zero PII).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "handle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^@[a-zA-Z0-9_\\.\\-]+$"
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "avatar": {
+          "type": "string",
+          "maxLength": 200000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Çevrimiçi", "Meşgul", "Rahatsız Etme", "Görünmez"]
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "isOnline": {
+          "type": "boolean"
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "name", "handle", "status", "isPublic", "createdAt", "updatedAt"]
+    },
+    "UserPrivateSettings": {
+      "title": "UserPrivateSettings",
+      "description": "Owner-only preferences, email, blocked users, and pinned IDs.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "notificationsEnabled": {
+          "type": "boolean"
+        },
+        "roomInvitesEnabled": {
+          "type": "boolean"
+        },
+        "readReceiptsEnabled": {
+          "type": "boolean"
+        },
+        "blockedUsers": {
+          "type": "array",
+          "description": "Bounded up to 50 blocked user handles."
+        },
+        "pinnedChats": {
+          "type": "array",
+          "description": "Bounded up to 50 pinned chat IDs."
+        },
+        "pinnedRooms": {
+          "type": "array",
+          "description": "Bounded up to 50 pinned room IDs."
+        },
+        "mutedChats": {
+          "type": "array",
+          "description": "Bounded up to 50 muted DM thread IDs."
+        },
+        "mutedRooms": {
+          "type": "array",
+          "description": "Bounded up to 50 muted room IDs."
+        },
+        "clearedChats": {
+          "type": "object",
+          "description": "Map of DM thread ID to epoch ms when user cleared history."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "notificationsEnabled",
+        "roomInvitesEnabled",
+        "readReceiptsEnabled",
+        "blockedUsers",
+        "pinnedChats",
+        "pinnedRooms",
+        "updatedAt"
+      ]
+    },
+    "Room": {
+      "title": "Room",
+      "description": "Community chat room metadata.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tag": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "activeCount": {
+          "type": "integer"
+        },
+        "icon": {
+          "type": "string",
+          "enum": ["hash", "forum", "music_note", "sports_esports", "palette", "code", "local_cafe"]
+        },
+        "category": {
+          "type": "string",
+          "enum": ["popular", "interest"]
+        },
+        "privacy": {
+          "type": "string",
+          "enum": ["public", "private"]
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lastActivity": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "lastSenderId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lastMessageAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "inviteCode": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "memberIds": {
+          "type": "array",
+          "description": "Bounded up to 50 member UIDs for membership filtering and private room access."
+        },
+        "pinnedMessage": {
+          "type": "object",
+          "description": "Optional pinned message summary for this specific room."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "tag",
+        "description",
+        "activeCount",
+        "icon",
+        "category",
+        "privacy",
+        "ownerId",
+        "lastActivity",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoomMember": {
+      "title": "RoomMember",
+      "description": "Membership document granting access to a room and its messages.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "handle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^@[a-zA-Z0-9_\\.\\-]+$"
+        },
+        "avatar": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "inviteCode": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "name", "handle", "joinedAt"]
+    },
+    "RoomMessage": {
+      "title": "RoomMessage",
+      "description": "Real-time message inside a SkyNet room.",
+      "type": "object",
+      "properties": {
+        "senderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "authorColor": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "authorAvatar": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "type": {
+          "type": "string",
+          "enum": ["text", "image", "voice", "document", "location", "poll", "system"]
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "mediaUrl": {
+          "type": "string",
+          "maxLength": 500000
+        },
+        "mediaLabel": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "docName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "docSize": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "docData": {
+          "type": "string",
+          "maxLength": 500000
+        },
+        "locationTitle": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "locationSubtitle": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "voiceDuration": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "audioData": {
+          "type": "string",
+          "maxLength": 500000
+        },
+        "quoteAuthor": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "quoteText": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "pollQuestion": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "pollOptions": {
+          "type": "array",
+          "description": "Bounded up to 6 options."
+        },
+        "pollVotes": {
+          "type": "object",
+          "description": "Map of voter UID to selected option index."
+        },
+        "edited": {
+          "type": "boolean"
+        },
+        "reactions": {
+          "type": "object",
+          "description": "Map of emoji to integer count."
+        },
+        "reactionUsers": {
+          "type": "object",
+          "description": "Map of emoji to array of UIDs who reacted."
+        },
+        "deletedFor": {
+          "type": "array",
+          "description": "Bounded list of UIDs who hid this message for themselves."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["senderId", "type", "createdAt", "updatedAt"]
+    },
+    "UserChatSummary": {
+      "title": "UserChatSummary",
+      "description": "Per-user DM thread summary in the user's private inbox.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "threadId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "contactUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "avatar": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "lastMessage": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "unreadCount": {
+          "type": "integer"
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "readStatus": {
+          "type": "string",
+          "enum": ["sent", "read"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "threadId", "name", "lastMessage", "unreadCount", "pinned", "updatedAt"]
+    },
+    "DmThread": {
+      "title": "DmThread",
+      "description": "Shared direct-message thread header listing exactly 2 participant UIDs.",
+      "type": "object",
+      "properties": {
+        "participantIds": {
+          "type": "array",
+          "description": "Exactly 2 distinct participant UIDs."
+        },
+        "lastMessage": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "lastSenderId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lastMessageAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastReadAt": {
+          "type": "object",
+          "description": "Map of participant UID to last read timestamp."
+        },
+        "pinnedMessage": {
+          "type": "object",
+          "description": "Optional pinned message summary for this specific DM thread."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["participantIds", "createdAt", "updatedAt"]
+    },
+    "DmMessage": {
+      "title": "DmMessage",
+      "description": "Real-time message inside a direct-message thread.",
+      "type": "object",
+      "properties": {
+        "senderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["text", "image", "voice", "document", "location", "system"]
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "mediaUrl": {
+          "type": "string",
+          "maxLength": 500000
+        },
+        "mediaLabel": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "docName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "docSize": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "docData": {
+          "type": "string",
+          "maxLength": 500000
+        },
+        "locationTitle": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "locationSubtitle": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "voiceDuration": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "audioData": {
+          "type": "string",
+          "maxLength": 500000
+        },
+        "quoteAuthor": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "quoteText": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "edited": {
+          "type": "boolean"
+        },
+        "reactions": {
+          "type": "object",
+          "description": "Map of emoji to integer count."
+        },
+        "reactionUsers": {
+          "type": "object",
+          "description": "Map of emoji to array of UIDs who reacted."
+        },
+        "deletedFor": {
+          "type": "array",
+          "description": "Bounded list of UIDs who hid this message for themselves."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["senderId", "type", "createdAt", "updatedAt"]
+    },
+    "Story": {
+      "title": "Story",
+      "description": "Public story card shared by a verified user.",
+      "type": "object",
+      "properties": {
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "authorHandle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^@[a-zA-Z0-9_\\.\\-]+$"
+        },
+        "authorAvatar": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "mediaUrl": {
+          "type": "string",
+          "maxLength": 500000
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "music": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "reactions": {
+          "type": "object",
+          "description": "Map of emoji to integer count."
+        },
+        "reactionUsers": {
+          "type": "object",
+          "description": "Map of emoji to array of UIDs who reacted."
+        },
+        "viewerIds": {
+          "type": "array",
+          "description": "Bounded up to 100 UIDs who viewed this story."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["authorId", "authorName", "authorHandle", "mediaUrl", "isPublic", "createdAt"]
+    },
+    "TypingStatus": {
+      "title": "TypingStatus",
+      "description": "Ephemeral typing indicator document for a room or direct-message thread.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "avatar": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "isTyping": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "name", "isTyping", "updatedAt"]
+    },
+    "DeviceSession": {
+      "title": "DeviceSession",
+      "description": "Real signed-in browser/device session record owned strictly by the user.",
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "deviceName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "browser": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "os": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "isMobile": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastActiveAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["sessionId", "ownerId", "deviceName", "isMobile", "createdAt", "lastActiveAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "Real in-app notification owned strictly by the user.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fromUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "unread": {
+          "type": "boolean"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["dm", "room", "invite", "story", "call"]
+        },
+        "avatar": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "targetRoute": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "targetId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "ownerId", "title", "unread", "type", "targetRoute", "createdAt"]
+    },
+    "CallSession": {
+      "title": "CallSession",
+      "description": "WebRTC audio/video call signaling document between 2 verified users.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "callerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "callerName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "callerAvatar": { "type": "string", "maxLength": 500 },
+        "calleeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "calleeName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "calleeAvatar": { "type": "string", "maxLength": 500 },
+        "mode": { "type": "string", "enum": ["audio", "video"] },
+        "status": { "type": "string", "enum": ["ringing", "active", "ended", "declined", "missed"] },
+        "offer": { "type": "object" },
+        "answer": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "callerId", "callerName", "calleeId", "calleeName", "mode", "status", "createdAt", "updatedAt"]
+    },
+    "CallCandidate": {
+      "title": "CallCandidate",
+      "description": "ICE candidate exchanged during a WebRTC call.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "candidate": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "candidate", "createdAt"]
+    },
+    "RoomInvite": {
+      "title": "RoomInvite",
+      "description": "Non-enumerable lookup document mapping a private room invite code to its room metadata.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 4, "maxLength": 16, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomTag": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "privacy": { "type": "string", "enum": ["public", "private"] },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "roomId", "roomTag", "privacy", "ownerId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublic" },
+      "description": "Public SkyNet user profiles without PII."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateSettings" },
+      "description": "Owner-only settings, email, blocked list, and pinned IDs."
+    },
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/DeviceSession" },
+      "description": "Owner-only active device session records."
+    },
+    "/users/{userId}/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "Owner-only persistent notification feed."
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/Room" },
+      "description": "Public and private SkyNet chat rooms."
+    },
+    "/rooms/{roomId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/RoomMember" },
+      "description": "Room membership records used for Master Gate access checks."
+    },
+    "/rooms/{roomId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/RoomMessage" },
+      "description": "Messages posted inside a SkyNet room."
+    },
+    "/rooms/{roomId}/typing/{typingUid}": {
+      "schema": { "$ref": "#/entities/TypingStatus" },
+      "description": "Ephemeral typing indicators for participants in a room."
+    },
+    "/userChats/{userId}/threads/{threadId}": {
+      "schema": { "$ref": "#/entities/UserChatSummary" },
+      "description": "Private inbox thread summaries owned strictly by userId."
+    },
+    "/dmThreads/{threadId}": {
+      "schema": { "$ref": "#/entities/DmThread" },
+      "description": "Direct-message conversation header with exactly 2 participants."
+    },
+    "/dmThreads/{threadId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/DmMessage" },
+      "description": "Messages inside a direct-message conversation."
+    },
+    "/dmThreads/{threadId}/typing/{typingUid}": {
+      "schema": { "$ref": "#/entities/TypingStatus" },
+      "description": "Ephemeral typing indicators for participants in a DM thread."
+    },
+    "/stories/{storyId}": {
+      "schema": { "$ref": "#/entities/Story" },
+      "description": "Public user stories ordered by createdAt descending."
+    },
+    "/calls/{callId}": {
+      "schema": { "$ref": "#/entities/CallSession" },
+      "description": "WebRTC signaling records between 2 verified participants."
+    },
+    "/calls/{callId}/candidates/{candidateId}": {
+      "schema": { "$ref": "#/entities/CallCandidate" },
+      "description": "ICE candidates exchanged for a WebRTC call."
+    },
+    "/roomInvites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/RoomInvite" },
+      "description": "Non-enumerable invite-code lookup table for joining private rooms."
+    }
+  }
+}

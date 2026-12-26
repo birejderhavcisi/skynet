@@ -1,0 +1,591 @@
+import { useEffect, useRef, useState } from 'react';
+import { Eye, MapPin, Pause, Play, Send, Trash2, X } from 'lucide-react';
+import type { StoryItem, StoryUser } from '../../types';
+import { SafeImage } from '../SkyNetLogo';
+
+export interface StoryViewerDirectoryEntry {
+  uid: string;
+  name: string;
+  handle: string;
+  avatar: string;
+}
+
+interface StoryViewerModalProps {
+  stories: StoryUser[];
+  initialUserIndex: number;
+  initialItemIndex?: number;
+  currentUid?: string | null;
+  viewerDirectory?: StoryViewerDirectoryEntry[];
+  onClose: () => void;
+  onMarkSeen: (userId: string) => void;
+  onStoryView?: (storyId: string) => void;
+  onOpenProfile: (slug: string, isSelf?: boolean) => void;
+  onReplyStory?: (user: StoryUser, item: StoryItem, text: string) => void;
+  onReactStory?: (user: StoryUser, item: StoryItem, emoji: string) => void;
+  onDeleteStory?: (storyId: string) => void;
+  onShowToast: (msg: string) => void;
+}
+
+const STORY_DURATION_MS = 5000;
+const REACTION_EMOJIS = ['🔥', '❤️', '😂', '😍', '👏'];
+
+export function StoryViewerModal({
+  stories,
+  initialUserIndex,
+  initialItemIndex = 0,
+  currentUid,
+  viewerDirectory = [],
+  onClose,
+  onMarkSeen,
+  onStoryView,
+  onOpenProfile,
+  onReplyStory,
+  onReactStory,
+  onDeleteStory,
+  onShowToast,
+}: StoryViewerModalProps) {
+  const [userIdx, setUserIdx] = useState(() =>
+    Math.min(Math.max(0, initialUserIndex), Math.max(0, stories.length - 1))
+  );
+  const [itemIdx, setItemIdx] = useState(() => {
+    const safeUser = stories[Math.min(Math.max(0, initialUserIndex), Math.max(0, stories.length - 1))];
+    const maxItem = Math.max(0, (safeUser?.items.length ?? 1) - 1);
+    return Math.min(Math.max(0, initialItemIndex), maxItem);
+  });
+  const [manualPause, setManualPause] = useState(false);
+  const [inputFocused, setInputFocused] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [viewersOpen, setViewersOpen] = useState(false);
+  const isPaused = manualPause || inputFocused || deleteConfirmOpen || viewersOpen;
+  const [progress, setProgress] = useState(0);
+  const [replyText, setReplyText] = useState('');
+  const [floatingEmojis, setFloatingEmojis] = useState<
+    { id: number; emoji: string }[]
+  >([]);
+  const lastTickRef = useRef<number>(performance.now());
+  const elapsedRef = useRef<number>(0);
+  const emojiTimersRef = useRef<number[]>([]);
+  const handleNextRef = useRef<() => void>(() => {});
+  const handlePrevRef = useRef<() => void>(() => {});
+
+  // Keep indices inside bounds if stories list shrinks (e.g. after deleting an item)
+  const safeUserIdx = Math.min(Math.max(0, userIdx), Math.max(0, stories.length - 1));
+  const currentUser = stories[safeUserIdx];
+  const safeItemIdx = Math.min(
+    Math.max(0, itemIdx),
+    Math.max(0, (currentUser?.items.length ?? 1) - 1)
+  );
+  const currentItem = currentUser?.items[safeItemIdx];
+
+  useEffect(() => {
+    if (stories.length === 0) {
+      onClose();
+    } else if (safeUserIdx !== userIdx) {
+      setUserIdx(safeUserIdx);
+      setItemIdx(0);
+    } else if (currentUser && safeItemIdx !== itemIdx) {
+      setItemIdx(safeItemIdx);
+    }
+  }, [stories.length, safeUserIdx, userIdx, safeItemIdx, itemIdx, currentUser, onClose]);
+
+  useEffect(() => {
+    const timers = emojiTimersRef.current;
+    return () => {
+      timers.forEach((t) => window.clearTimeout(t));
+    };
+  }, []);
+
+  useEffect(() => {
+    if (currentUser) {
+      onMarkSeen(currentUser.id);
+      if (!currentUser.isSelf && currentItem && onStoryView) {
+        onStoryView(currentItem.id);
+      }
+    }
+    elapsedRef.current = 0;
+    lastTickRef.current = performance.now();
+    setProgress(0);
+    setDeleteConfirmOpen(false);
+    setViewersOpen(false);
+  }, [safeUserIdx, safeItemIdx, currentUser, currentItem, onMarkSeen, onStoryView]);
+
+  const handleNext = () => {
+    if (!currentUser) return;
+    if (safeItemIdx < currentUser.items.length - 1) {
+      setItemIdx(safeItemIdx + 1);
+    } else if (safeUserIdx < stories.length - 1) {
+      setUserIdx(safeUserIdx + 1);
+      setItemIdx(0);
+    } else {
+      onClose();
+    }
+  };
+
+  const handlePrev = () => {
+    if (elapsedRef.current > 1200) {
+      elapsedRef.current = 0;
+      lastTickRef.current = performance.now();
+      setProgress(0);
+      return;
+    }
+    if (safeItemIdx > 0) {
+      setItemIdx(safeItemIdx - 1);
+    } else if (safeUserIdx > 0) {
+      const prevUser = stories[safeUserIdx - 1];
+      setUserIdx(safeUserIdx - 1);
+      setItemIdx(Math.max(0, prevUser.items.length - 1));
+    } else {
+      elapsedRef.current = 0;
+      setProgress(0);
+    }
+  };
+
+  handleNextRef.current = handleNext;
+  handlePrevRef.current = handlePrev;
+
+  useEffect(() => {
+    if (isPaused || !currentUser || !currentItem) return;
+    let rafId = 0;
+    lastTickRef.current = performance.now();
+    const tick = (now: number) => {
+      elapsedRef.current += now - lastTickRef.current;
+      const pct = Math.min(100, (elapsedRef.current / STORY_DURATION_MS) * 100);
+      setProgress(pct);
+      if (elapsedRef.current >= STORY_DURATION_MS) {
+        handleNextRef.current();
+        return;
+      }
+      lastTickRef.current = now;
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [isPaused, safeUserIdx, safeItemIdx, currentUser, currentItem]);
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        if (viewersOpen) setViewersOpen(false);
+        else if (deleteConfirmOpen) setDeleteConfirmOpen(false);
+        else onClose();
+      }
+      if (!deleteConfirmOpen && !viewersOpen) {
+        if (e.key === 'ArrowRight') handleNextRef.current();
+        if (e.key === 'ArrowLeft') handlePrevRef.current();
+      }
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose, deleteConfirmOpen, viewersOpen]);
+
+  if (!currentUser || !currentItem) return null;
+
+  const triggerEmoji = (emoji: string) => {
+    const id = Date.now() + Math.random();
+    setFloatingEmojis((prev) => [...prev, { id, emoji }]);
+    if (onReactStory) {
+      onReactStory(currentUser, currentItem, emoji);
+    } else {
+      onShowToast(`${emoji} tepkisi gönderildi`);
+    }
+    const timer = window.setTimeout(() => {
+      setFloatingEmojis((prev) => prev.filter((item) => item.id !== id));
+    }, 950);
+    emojiTimersRef.current.push(timer);
+  };
+
+  const handleReplySubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = replyText.trim();
+    if (!cleaned) return;
+    setReplyText('');
+    if (onReplyStory && !currentUser.isSelf) {
+      onReplyStory(currentUser, currentItem, cleaned);
+    } else {
+      onShowToast('Kendi hikayene yanıt gönderilemez');
+    }
+  };
+
+  const handleConfirmDelete = () => {
+    if (!onDeleteStory) return;
+    const idToDelete = currentItem.id;
+    setDeleteConfirmOpen(false);
+    onDeleteStory(idToDelete);
+    if (currentUser.items.length <= 1 && stories.length <= 1) {
+      onClose();
+    }
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Hikaye Görüntüleyici"
+      className="skynet-backdrop-in fixed inset-0 z-50 bg-black/95 flex items-center justify-center p-0 sm:p-4 lg:p-6"
+    >
+      <div className="skynet-modal-in relative w-full h-full sm:max-w-[420px] sm:h-[88vh] sm:rounded-[28px] bg-background flex flex-col justify-between overflow-hidden sm:border sm:border-outline-variant shadow-2xl">
+        {/* Full-Bleed Story Media */}
+        <SafeImage
+          src={currentItem.media}
+          alt={`${currentUser.name} hikayesi`}
+          fallbackLabel={currentUser.name}
+          className="absolute inset-0 w-full h-full object-cover select-none"
+        />
+
+        {/* Readability Scrims */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-black/80 via-black/35 to-transparent z-10"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-60 bg-gradient-to-t from-black/90 via-black/50 to-transparent z-10"
+        />
+
+        {/* Tap Zones */}
+        <div className="absolute inset-0 z-10 grid grid-cols-3">
+          <button
+            type="button"
+            onClick={handlePrev}
+            aria-label="Önceki hikaye"
+            className="col-span-1 h-full focus:outline-none cursor-pointer"
+          />
+          <button
+            type="button"
+            onClick={handleNext}
+            aria-label="Sonraki hikaye"
+            className="col-span-2 h-full focus:outline-none cursor-pointer"
+          />
+        </div>
+
+        {/* Top Progress & Header */}
+        <div className="relative z-20 px-4 pt-4 flex flex-col gap-3 pointer-events-none">
+          <div className="flex items-center gap-1.5">
+            {currentUser.items.map((item, idx) => (
+              <div
+                key={item.id}
+                className="flex-1 h-[2.5px] rounded-full bg-white/30 overflow-hidden"
+              >
+                <div
+                  className="h-full bg-white rounded-full"
+                  style={{
+                    width:
+                      idx < safeItemIdx
+                        ? '100%'
+                        : idx === safeItemIdx
+                          ? `${progress}%`
+                          : '0%',
+                  }}
+                />
+              </div>
+            ))}
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pointer-events-auto">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenProfile(currentUser.slug, currentUser.isSelf);
+              }}
+              className="flex items-center gap-2.5 min-w-0 rounded-full pr-2.5 py-0.5 hover:bg-white/10 transition-all cursor-pointer"
+            >
+              <SafeImage
+                src={currentUser.avatar}
+                alt={currentUser.name}
+                fallbackLabel={currentUser.name}
+                className="w-9 h-9 rounded-full object-cover ring-1 ring-white/30 shrink-0"
+              />
+              <div className="min-w-0 flex flex-col text-left">
+                <div className="flex items-center gap-2">
+                  <span className="text-[14px] font-semibold text-white truncate">
+                    {currentUser.name}
+                  </span>
+                  <span className="text-[12px] text-white/75 shrink-0">
+                    {currentItem.time}
+                  </span>
+                </div>
+                {currentItem.music && (
+                  <span className="text-[12px] text-white/75 truncate">
+                    {currentItem.music}
+                  </span>
+                )}
+              </div>
+            </button>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {currentUser.isSelf && onDeleteStory && (
+                <button
+                  type="button"
+                  onClick={() => setDeleteConfirmOpen(true)}
+                  aria-label="Hikayeyi sil"
+                  className="w-10 h-10 rounded-full bg-black/45 backdrop-blur-sm flex items-center justify-center text-white hover:bg-primary hover:text-white active:scale-95 transition-all cursor-pointer"
+                >
+                  <Trash2 className="w-[17px] h-[17px]" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setManualPause((p) => !p)}
+                aria-label={manualPause ? 'Devam et' : 'Duraklat'}
+                className="w-10 h-10 rounded-full bg-black/45 backdrop-blur-sm flex items-center justify-center text-white hover:bg-black/65 active:scale-95 transition-all cursor-pointer"
+              >
+                {manualPause ? (
+                  <Play className="w-[18px] h-[18px]" />
+                ) : (
+                  <Pause className="w-[18px] h-[18px]" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Kapat"
+                className="w-10 h-10 rounded-full bg-black/45 backdrop-blur-sm flex items-center justify-center text-white hover:bg-black/65 active:scale-95 transition-all cursor-pointer"
+              >
+                <X className="w-[18px] h-[18px]" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Floating Reactions */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-28 z-30 flex justify-center"
+        >
+          {floatingEmojis.map((item) => (
+            <span
+              key={item.id}
+              className="story-float-emoji text-3xl select-none absolute"
+            >
+              {item.emoji}
+            </span>
+          ))}
+        </div>
+
+        {/* Bottom Caption, Emoji Reactions & Reply */}
+        <div className="relative z-20 px-4 pb-6 flex flex-col gap-3">
+          {(currentItem.location || currentItem.caption) && (
+            <div className="flex flex-col items-start gap-1.5">
+              {currentItem.location && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/45 backdrop-blur-md border border-white/15 text-[12px] text-white/90">
+                  <MapPin className="w-3.5 h-3.5 text-primary" />
+                  <span>{currentItem.location}</span>
+                </span>
+              )}
+              {currentItem.caption && (
+                <p className="text-[14px] leading-[20px] text-white drop-shadow">
+                  {currentItem.caption}
+                </p>
+              )}
+            </div>
+          )}
+
+          {!currentUser.isSelf ? (
+            <>
+              <div className="flex items-center justify-between gap-1 px-1">
+                {REACTION_EMOJIS.map((emoji) => {
+                  const count = currentItem.reactions?.[emoji] ?? 0;
+                  const mine =
+                    currentUid && currentItem.reactionUsers?.[emoji]?.includes(currentUid);
+                  return (
+                    <button
+                      key={emoji}
+                      type="button"
+                      onClick={() => triggerEmoji(emoji)}
+                      className={`relative h-10 min-w-[40px] px-2 rounded-full backdrop-blur-md border flex items-center justify-center gap-1 text-lg hover:scale-110 active:scale-90 transition-all cursor-pointer ${
+                        mine
+                          ? 'bg-primary/35 border-primary text-white'
+                          : 'bg-white/10 border-white/15 text-white'
+                      }`}
+                    >
+                      <span>{emoji}</span>
+                      {count > 0 && (
+                        <span className="text-[11px] font-semibold tabular-nums text-white/95">
+                          {count}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <form onSubmit={handleReplySubmit} className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={replyText}
+                  onChange={(e) => setReplyText(e.target.value)}
+                  onFocus={() => setInputFocused(true)}
+                  onBlur={() => setInputFocused(false)}
+                  placeholder="Hikayeye yanıt ver..."
+                  className="flex-1 rounded-full bg-black/50 backdrop-blur-md border border-white/25 px-4 py-2.5 text-[13px] text-white placeholder:text-white/65 focus:outline-none focus:border-primary"
+                />
+                <button
+                  type="submit"
+                  aria-label="Yanıt gönder"
+                  className="w-10 h-10 rounded-full bg-primary text-white flex items-center justify-center shrink-0 hover:bg-primary-hover active:scale-95 transition-all cursor-pointer"
+                >
+                  <Send className="w-4 h-4" />
+                </button>
+              </form>
+            </>
+          ) : (
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setViewersOpen(true)}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-black/55 backdrop-blur-md border border-white/20 hover:border-primary text-[13px] font-medium text-white cursor-pointer"
+              >
+                <Eye className="w-4 h-4 text-primary" />
+                <span className="tabular-nums">
+                  {currentItem.viewerIds?.filter((id) => id !== currentUid).length ?? 0} görüntüleyen
+                </span>
+              </button>
+              {currentItem.reactions && Object.keys(currentItem.reactions).length > 0 && (
+                <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                  {Object.entries(currentItem.reactions)
+                    .filter(([, count]) => count > 0)
+                    .map(([emoji, count]) => (
+                      <span
+                        key={emoji}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/15 backdrop-blur-md text-[12px] text-white tabular-nums"
+                      >
+                        <span>{emoji}</span>
+                        <span>{count}</span>
+                      </span>
+                    ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Viewers Sheet for Self Stories */}
+        {viewersOpen && currentUser.isSelf && (() => {
+          const viewerUids = (currentItem.viewerIds ?? []).filter((id) => id !== currentUid);
+          const dirMap = new Map(viewerDirectory.map((d) => [d.uid, d]));
+          const reactionByUser = new Map<string, string[]>();
+          if (currentItem.reactionUsers) {
+            Object.entries(currentItem.reactionUsers).forEach(([emoji, list]) => {
+              list.forEach((uidVal) => {
+                const prev = reactionByUser.get(uidVal) ?? [];
+                reactionByUser.set(uidVal, [...prev, emoji]);
+              });
+            });
+          }
+          return (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Hikaye görüntüleyenler"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setViewersOpen(false);
+              }}
+              className="skynet-backdrop-in absolute inset-0 z-40 bg-black/70 backdrop-blur-sm flex items-end"
+            >
+              <div className="skynet-sheet-up w-full max-h-[65%] rounded-t-[28px] bg-surface-elevated border-t border-outline-variant p-5 flex flex-col gap-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Eye className="w-4 h-4 text-primary" />
+                    <h3 className="text-[15px] font-semibold text-white">
+                      Görüntüleyenler ({viewerUids.length})
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setViewersOpen(false)}
+                    aria-label="Kapat"
+                    className="w-8 h-8 rounded-full bg-surface-container border border-outline-variant flex items-center justify-center text-on-surface-variant hover:text-white cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                {viewerUids.length === 0 ? (
+                  <p className="text-[13px] text-on-surface-variant py-6 text-center">
+                    Bu hikayeyi henüz kimse görüntülemedi.
+                  </p>
+                ) : (
+                  <div className="flex flex-col gap-2 overflow-y-auto pr-1">
+                    {viewerUids.map((viewerId) => {
+                      const info = dirMap.get(viewerId);
+                      const emojis = reactionByUser.get(viewerId) ?? [];
+                      return (
+                        <button
+                          key={viewerId}
+                          type="button"
+                          onClick={() => {
+                            setViewersOpen(false);
+                            onClose();
+                            onOpenProfile(viewerId, false);
+                          }}
+                          className="flex items-center gap-3 p-2.5 rounded-[18px] bg-surface-container border border-outline-variant hover:border-primary text-left cursor-pointer"
+                        >
+                          <SafeImage
+                            src={info?.avatar || ''}
+                            alt={info?.name || 'Üye'}
+                            fallbackLabel={info?.name || 'Üye'}
+                            className="w-10 h-10 rounded-full object-cover shrink-0"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-[13px] font-semibold text-white truncate">
+                              {info?.name || 'SkyNet Üyesi'}
+                            </p>
+                            {info?.handle && (
+                              <p className="text-[11px] text-on-surface-variant truncate">
+                                {info.handle}
+                              </p>
+                            )}
+                          </div>
+                          {emojis.length > 0 && (
+                            <span className="text-base shrink-0">{emojis.join(' ')}</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* Delete Story Confirm Overlay */}
+        {deleteConfirmOpen && (
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="Hikayeyi sil"
+            className="skynet-backdrop-in absolute inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center p-5"
+          >
+            <div className="skynet-modal-in w-full max-w-[300px] rounded-[24px] bg-surface-elevated border border-outline-variant p-5 flex flex-col gap-4 text-center">
+              <div className="flex flex-col gap-1">
+                <h3 className="text-[16px] font-semibold text-white">
+                  Bu hikayeyi silmek istiyor musun?
+                </h3>
+                <p className="text-[12px] text-on-surface-variant">
+                  Bu işlem geri alınamaz.
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDeleteConfirmOpen(false)}
+                  className="py-2.5 rounded-full bg-surface-container border border-outline-variant text-white text-[13px] font-medium cursor-pointer"
+                >
+                  Vazgeç
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmDelete}
+                  className="py-2.5 rounded-full bg-primary hover:bg-primary-hover text-white text-[13px] font-semibold cursor-pointer"
+                >
+                  Sil
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

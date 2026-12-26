@@ -1,0 +1,1079 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  Camera,
+  CameraOff,
+  Mic,
+  MicOff,
+  PhoneOff,
+  RefreshCw,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import type { ContactProfile, ProfileState } from '../types';
+import { SafeImage } from '../components/SkyNetLogo';
+import {
+  ICE_SERVERS,
+  addCallCandidateDoc,
+  createCallSessionDoc,
+  getCallSessionDoc,
+  subscribeCallCandidates,
+  subscribeCallSession,
+  updateCallSessionDoc,
+  type CallSdpPayload,
+} from '../lib/callSignaling';
+
+export interface CallEndMeta {
+  callId: string | null;
+  mode: 'audio' | 'video';
+  outcome: 'ended' | 'missed' | 'declined' | 'failed';
+  durationSeconds: number;
+  shouldLog: boolean;
+}
+
+interface CallViewProps {
+  mode: 'audio' | 'video';
+  contact: ContactProfile;
+  selfProfile: ProfileState;
+  selfUid?: string | null;
+  callId?: string | null;
+  isCaller?: boolean;
+  initialOffer?: CallSdpPayload | null;
+  onEndCall: (reason?: string, meta?: CallEndMeta) => void;
+  onShowToast: (msg: string) => void;
+}
+
+type CallStatus = 'connecting' | 'ringing' | 'active' | 'ended';
+
+export function CallView({
+  mode,
+  contact,
+  selfProfile,
+  selfUid,
+  callId: propCallId,
+  isCaller = true,
+  initialOffer,
+  onEndCall,
+  onShowToast,
+}: CallViewProps) {
+  const [seconds, setSeconds] = useState(0);
+  const [callStatus, setCallStatus] = useState<CallStatus>(
+    isCaller ? 'ringing' : 'connecting'
+  );
+  const [muted, setMuted] = useState(false);
+  const [speaker, setSpeaker] = useState(true);
+  const [videoEnabled, setVideoEnabled] = useState(mode === 'video');
+  const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
+  const [hasRemoteVideo, setHasRemoteVideo] = useState(false);
+  const [hasLocalVideo, setHasLocalVideo] = useState(false);
+  const [audioBlocked, setAudioBlocked] = useState(false);
+  const [mediaNotice, setMediaNotice] = useState<string | null>(null);
+
+  const pcRef = useRef<RTCPeerConnection | null>(null);
+  const localStreamRef = useRef<MediaStream | null>(null);
+  const remoteStreamRef = useRef<MediaStream | null>(null);
+  const localVideoRef = useRef<HTMLVideoElement | null>(null);
+  const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
+  const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
+  const activeCallIdRef = useRef<string | null>(propCallId ?? null);
+  const callDocCreatedRef = useRef(!isCaller && Boolean(propCallId));
+  const localIceQueueRef = useRef<RTCIceCandidateInit[]>([]);
+  const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
+  const remoteDescSetRef = useRef(false);
+  const lastHandledOfferRef = useRef<string | null>(null);
+  const lastHandledAnswerRef = useRef<string | null>(null);
+  const endingRef = useRef(false);
+  const iceRestartedRef = useRef(false);
+  const disconnectTimerRef = useRef<number | null>(null);
+
+  // Snapshot non-identity props in refs so presence/avatar updates NEVER tear down an active call
+  const secondsRef = useRef(0);
+  secondsRef.current = seconds;
+  const callStatusRef = useRef<CallStatus>(callStatus);
+  callStatusRef.current = callStatus;
+  const contactRef = useRef(contact);
+  contactRef.current = contact;
+  const selfProfileRef = useRef(selfProfile);
+  selfProfileRef.current = selfProfile;
+  const initialOfferRef = useRef(initialOffer ?? null);
+  const speakerRef = useRef(speaker);
+  speakerRef.current = speaker;
+  const onEndCallRef = useRef(onEndCall);
+  onEndCallRef.current = onEndCall;
+  const onShowToastRef = useRef(onShowToast);
+  onShowToastRef.current = onShowToast;
+
+  const endCallLocally = (
+    reason: string,
+    shouldSignalEnded = false,
+    outcomeOverride?: CallEndMeta['outcome']
+  ) => {
+    if (endingRef.current) return;
+    endingRef.current = true;
+    if (disconnectTimerRef.current) {
+      window.clearTimeout(disconnectTimerRef.current);
+      disconnectTimerRef.current = null;
+    }
+    const cid = activeCallIdRef.current;
+    const duration = secondsRef.current;
+    const outcome: CallEndMeta['outcome'] =
+      outcomeOverride ??
+      (shouldSignalEnded && isCaller && callStatusRef.current !== 'active' && duration === 0
+        ? 'missed'
+        : 'ended');
+    if (shouldSignalEnded && cid && callDocCreatedRef.current) {
+      const remoteStatus = outcome === 'missed' ? 'missed' : 'ended';
+      void updateCallSessionDoc(cid, { status: remoteStatus }).catch((err) => {
+        console.warn('End call update warning:', err);
+      });
+    }
+    setCallStatus('ended');
+    onEndCallRef.current(reason, {
+      callId: cid,
+      mode,
+      outcome,
+      durationSeconds: duration,
+      shouldLog: Boolean(cid && callDocCreatedRef.current && shouldSignalEnded),
+    });
+  };
+
+  const tryPlayRemoteAudio = () => {
+    const audioEl = remoteAudioRef.current;
+    if (!audioEl) return;
+    if (remoteStreamRef.current && audioEl.srcObject !== remoteStreamRef.current) {
+      audioEl.srcObject = remoteStreamRef.current;
+    }
+    audioEl.volume = 1;
+    audioEl.muted = !speakerRef.current;
+    void audioEl
+      .play()
+      .then(() => {
+        setAudioBlocked(false);
+      })
+      .catch(() => {
+        setAudioBlocked(true);
+      });
+  };
+
+  useEffect(() => {
+    if (callStatus !== 'active') return;
+    const timer = window.setInterval(() => {
+      setSeconds((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [callStatus]);
+
+  // Mark unanswered outgoing calls as missed after 45 seconds
+  useEffect(() => {
+    if (!isCaller || callStatus !== 'ringing') return;
+    const timeout = window.setTimeout(() => {
+      if (endingRef.current) return;
+      endingRef.current = true;
+      const cid = activeCallIdRef.current;
+      if (cid && callDocCreatedRef.current) {
+        void updateCallSessionDoc(cid, { status: 'missed' }).catch(() => {});
+      }
+      setCallStatus('ended');
+      onEndCallRef.current('Cevapsız arama', {
+        callId: cid,
+        mode,
+        outcome: 'missed',
+        durationSeconds: 0,
+        shouldLog: Boolean(cid && callDocCreatedRef.current),
+      });
+    }, 45000);
+    return () => window.clearTimeout(timeout);
+  }, [isCaller, callStatus, mode]);
+
+  // Route ALL audio solely through remoteAudioRef; keep remoteVideoRef muted to avoid double audio/mute bugs
+  useEffect(() => {
+    if (remoteAudioRef.current) {
+      remoteAudioRef.current.volume = 1;
+      remoteAudioRef.current.muted = !speaker;
+      if (speaker && remoteStreamRef.current?.getAudioTracks().length) {
+        void remoteAudioRef.current
+          .play()
+          .then(() => setAudioBlocked(false))
+          .catch(() => setAudioBlocked(true));
+      }
+    }
+    if (remoteVideoRef.current) {
+      remoteVideoRef.current.muted = true;
+    }
+  }, [speaker]);
+
+  // Keep video element srcObject synchronized when toggling videoEnabled on/off
+  useEffect(() => {
+    if (!videoEnabled) return;
+    if (remoteVideoRef.current && remoteStreamRef.current) {
+      remoteVideoRef.current.srcObject = remoteStreamRef.current;
+      remoteVideoRef.current.muted = true;
+      void remoteVideoRef.current.play().catch(() => {});
+    }
+    if (localVideoRef.current && localStreamRef.current) {
+      localVideoRef.current.srcObject = localStreamRef.current;
+    }
+  }, [videoEnabled, hasRemoteVideo, hasLocalVideo]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let unsubSession: (() => void) | null = null;
+    let unsubCandidates: (() => void) | null = null;
+
+    const cleanupMedia = () => {
+      if (disconnectTimerRef.current) {
+        window.clearTimeout(disconnectTimerRef.current);
+        disconnectTimerRef.current = null;
+      }
+      if (unsubSession) {
+        unsubSession();
+        unsubSession = null;
+      }
+      if (unsubCandidates) {
+        unsubCandidates();
+        unsubCandidates = null;
+      }
+      if (pcRef.current) {
+        pcRef.current.onicecandidate = null;
+        pcRef.current.ontrack = null;
+        pcRef.current.onconnectionstatechange = null;
+        pcRef.current.oniceconnectionstatechange = null;
+        pcRef.current.close();
+        pcRef.current = null;
+      }
+      if (localStreamRef.current) {
+        localStreamRef.current.getTracks().forEach((t) => t.stop());
+        localStreamRef.current = null;
+      }
+      remoteStreamRef.current = null;
+      remoteDescSetRef.current = false;
+      lastHandledOfferRef.current = null;
+      lastHandledAnswerRef.current = null;
+      pendingIceRef.current = [];
+      localIceQueueRef.current = [];
+    };
+
+    const handlePageHide = () => {
+      const cid = activeCallIdRef.current;
+      if (cid && callDocCreatedRef.current && !endingRef.current) {
+        endingRef.current = true;
+        void updateCallSessionDoc(cid, { status: 'ended' }).catch(() => {});
+      }
+    };
+    window.addEventListener('pagehide', handlePageHide);
+
+    const flushPendingRemoteCandidates = async (pc: RTCPeerConnection) => {
+      while (pendingIceRef.current.length > 0) {
+        const candidate = pendingIceRef.current.shift();
+        if (!candidate) continue;
+        try {
+          await pc.addIceCandidate(new RTCIceCandidate(candidate));
+        } catch {
+          // ignore stale candidate
+        }
+      }
+    };
+
+    const flushQueuedLocalCandidates = async (cid: string, uid: string) => {
+      while (localIceQueueRef.current.length > 0) {
+        const cand = localIceQueueRef.current.shift();
+        if (!cand) continue;
+        void addCallCandidateDoc(cid, uid, cand).catch(() => {});
+      }
+    };
+
+    const setupCall = async () => {
+      if (!selfUid) {
+        setMediaNotice('Gerçek zamanlı arama için giriş yapmalısın.');
+        return;
+      }
+
+      if (typeof RTCPeerConnection === 'undefined') {
+        setMediaNotice('Bu tarayıcı WebRTC aramalarını desteklemiyor.');
+        return;
+      }
+
+      let stream: MediaStream | null = null;
+      if (navigator.mediaDevices?.getUserMedia) {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+            },
+            video:
+              mode === 'video'
+                ? {
+                    facingMode: 'user',
+                    width: { ideal: 640 },
+                    height: { ideal: 480 },
+                  }
+                : false,
+          });
+        } catch {
+          if (mode === 'video') {
+            try {
+              stream = await navigator.mediaDevices.getUserMedia({
+                audio: {
+                  echoCancellation: true,
+                  noiseSuppression: true,
+                  autoGainControl: true,
+                },
+                video: false,
+              });
+              setMediaNotice('Kamera açılamadı, sesli olarak devam ediliyor.');
+              setVideoEnabled(false);
+            } catch {
+              setMediaNotice('Mikrofon/kamera izni alınamadı. Sesin karşıya gitmeyebilir.');
+            }
+          } else {
+            setMediaNotice('Mikrofon izni alınamadı. Sesin karşıya gitmeyebilir.');
+          }
+        }
+      } else {
+        setMediaNotice('Tarayıcı medya cihazlarını desteklemiyor.');
+      }
+
+      if (cancelled || endingRef.current) {
+        stream?.getTracks().forEach((t) => t.stop());
+        return;
+      }
+
+      if (stream) {
+        stream.getAudioTracks().forEach((t) => {
+          t.enabled = true;
+        });
+        localStreamRef.current = stream;
+        if (stream.getVideoTracks().length > 0) {
+          setHasLocalVideo(true);
+        }
+        if (localVideoRef.current) {
+          localVideoRef.current.srcObject = stream;
+        }
+      }
+
+      const pc = new RTCPeerConnection(ICE_SERVERS);
+      pcRef.current = pc;
+
+      const remoteStream = new MediaStream();
+      remoteStreamRef.current = remoteStream;
+      if (remoteVideoRef.current) {
+        remoteVideoRef.current.srcObject = remoteStream;
+        remoteVideoRef.current.muted = true;
+      }
+      if (remoteAudioRef.current) {
+        remoteAudioRef.current.srcObject = remoteStream;
+        remoteAudioRef.current.volume = 1;
+        remoteAudioRef.current.muted = !speakerRef.current;
+      }
+
+      // Attach captured local tracks; add recvonly transceivers if mic/cam missing so remote media still arrives
+      const localAudioTracks = stream?.getAudioTracks() ?? [];
+      const localVideoTracks = stream?.getVideoTracks() ?? [];
+      if (stream) {
+        stream.getTracks().forEach((track) => {
+          pc.addTrack(track, stream!);
+        });
+      }
+      if (localAudioTracks.length === 0) {
+        try {
+          pc.addTransceiver('audio', { direction: 'recvonly' });
+        } catch {
+          // ignore unsupported transceiver
+        }
+      }
+      if (mode === 'video' && localVideoTracks.length === 0) {
+        try {
+          pc.addTransceiver('video', { direction: 'recvonly' });
+        } catch {
+          // ignore unsupported transceiver
+        }
+      }
+
+      pc.ontrack = (event) => {
+        if (cancelled) return;
+        const incoming = event.streams[0];
+        if (incoming) {
+          incoming.getTracks().forEach((t) => {
+            if (!remoteStream.getTracks().some((existing) => existing.id === t.id)) {
+              remoteStream.addTrack(t);
+            }
+          });
+        } else if (event.track) {
+          if (!remoteStream.getTracks().some((existing) => existing.id === event.track.id)) {
+            remoteStream.addTrack(event.track);
+          }
+        }
+        if (remoteStream.getVideoTracks().length > 0) {
+          setHasRemoteVideo(true);
+        }
+        if (remoteVideoRef.current) {
+          remoteVideoRef.current.srcObject = remoteStream;
+          remoteVideoRef.current.muted = true;
+          void remoteVideoRef.current.play().catch(() => {});
+        }
+        tryPlayRemoteAudio();
+        setCallStatus('active');
+      };
+
+      const triggerIceRestart = async () => {
+        const cid = activeCallIdRef.current;
+        if (!isCaller || iceRestartedRef.current || !cid || !callDocCreatedRef.current || cancelled || endingRef.current) {
+          return false;
+        }
+        iceRestartedRef.current = true;
+        try {
+          const restartedOffer = await pc.createOffer({
+            iceRestart: true,
+            offerToReceiveAudio: true,
+            offerToReceiveVideo: mode === 'video',
+          });
+          await pc.setLocalDescription(restartedOffer);
+          if (restartedOffer.sdp && !cancelled && !endingRef.current) {
+            await updateCallSessionDoc(cid, {
+              offer: { type: 'offer', sdp: restartedOffer.sdp },
+            });
+          }
+          return true;
+        } catch {
+          return false;
+        }
+      };
+
+      const scheduleDisconnectFallback = () => {
+        if (disconnectTimerRef.current) return;
+        disconnectTimerRef.current = window.setTimeout(() => {
+          disconnectTimerRef.current = null;
+          if (cancelled || endingRef.current) return;
+          const iceSt = pc.iceConnectionState;
+          const connSt = pc.connectionState;
+          if (
+            iceSt === 'failed' ||
+            iceSt === 'disconnected' ||
+            connSt === 'failed' ||
+            connSt === 'disconnected'
+          ) {
+            if (isCaller && !iceRestartedRef.current) {
+              void triggerIceRestart().finally(() => {
+                if (!cancelled && !endingRef.current) {
+                  scheduleDisconnectFallback();
+                }
+              });
+              return;
+            }
+            endCallLocally('Arama bağlantısı kesildi', true);
+          }
+        }, 7000);
+      };
+
+      const clearDisconnectFallback = () => {
+        if (disconnectTimerRef.current) {
+          window.clearTimeout(disconnectTimerRef.current);
+          disconnectTimerRef.current = null;
+        }
+      };
+
+      pc.oniceconnectionstatechange = () => {
+        if (cancelled || endingRef.current) return;
+        const st = pc.iceConnectionState;
+        if (st === 'connected' || st === 'completed') {
+          clearDisconnectFallback();
+          setCallStatus('active');
+          tryPlayRemoteAudio();
+        } else if (st === 'disconnected') {
+          scheduleDisconnectFallback();
+        } else if (st === 'failed') {
+          if (isCaller && !iceRestartedRef.current) {
+            void triggerIceRestart();
+          }
+          scheduleDisconnectFallback();
+        }
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (cancelled || endingRef.current) return;
+        const st = pc.connectionState;
+        if (st === 'connected') {
+          clearDisconnectFallback();
+          setCallStatus('active');
+          tryPlayRemoteAudio();
+        } else if (st === 'disconnected' || st === 'failed') {
+          scheduleDisconnectFallback();
+        }
+      };
+
+      // Queue ICE candidates until call document exists in Firestore so early candidates are NEVER dropped
+      pc.onicecandidate = (event) => {
+        if (!event.candidate || cancelled) return;
+        const json = event.candidate.toJSON();
+        const cid = activeCallIdRef.current;
+        if (cid && callDocCreatedRef.current) {
+          void addCallCandidateDoc(cid, selfUid, json).catch(() => {});
+        } else {
+          localIceQueueRef.current.push(json);
+        }
+      };
+
+      const attachCandidateListener = (cid: string) => {
+        unsubCandidates = subscribeCallCandidates(cid, selfUid, (init) => {
+          if (cancelled || endingRef.current) return;
+          if (remoteDescSetRef.current) {
+            void pc.addIceCandidate(new RTCIceCandidate(init)).catch(() => {});
+          } else {
+            pendingIceRef.current.push(init);
+          }
+        });
+      };
+
+      const handleRemoteSessionState = (
+        session: Awaited<ReturnType<typeof getCallSessionDoc>>
+      ) => {
+        if (cancelled || endingRef.current) return;
+        if (!session) {
+          endCallLocally('Arama sonlandı', false);
+          return;
+        }
+        if (
+          session.status === 'declined' ||
+          session.status === 'ended' ||
+          session.status === 'missed'
+        ) {
+          endCallLocally(
+            session.status === 'declined'
+              ? `${contactRef.current.name} aramayı reddetti`
+              : session.status === 'missed'
+                ? 'Cevapsız arama'
+                : 'Arama sonlandı',
+            false,
+            session.status === 'declined'
+              ? 'declined'
+              : session.status === 'missed'
+                ? 'missed'
+                : 'ended'
+          );
+          return;
+        }
+        if (session.status === 'active') {
+          setCallStatus('active');
+        }
+      };
+
+      try {
+        if (isCaller) {
+          const newCallId = propCallId || `call-${Date.now()}-${selfUid.slice(0, 6)}`;
+          activeCallIdRef.current = newCallId;
+
+          const offer = await pc.createOffer({
+            offerToReceiveAudio: true,
+            offerToReceiveVideo: mode === 'video',
+          });
+          await pc.setLocalDescription(offer);
+
+          if (cancelled || endingRef.current) return;
+
+          const createdId = await createCallSessionDoc({
+            callId: newCallId,
+            callerId: selfUid,
+            callerName: selfProfileRef.current.name,
+            callerAvatar: selfProfileRef.current.avatar,
+            calleeId: contactRef.current.slug,
+            calleeName: contactRef.current.name,
+            calleeAvatar: contactRef.current.avatar,
+            mode,
+            offer: offer.sdp ? { type: 'offer', sdp: offer.sdp } : undefined,
+          });
+          callDocCreatedRef.current = true;
+          activeCallIdRef.current = createdId;
+
+          // If caller hung up while createCallSessionDoc was in flight, immediately mark ended!
+          if (cancelled || endingRef.current) {
+            void updateCallSessionDoc(createdId, { status: 'ended' }).catch(() => {});
+            return;
+          }
+
+          await flushQueuedLocalCandidates(createdId, selfUid);
+          setCallStatus('ringing');
+
+          unsubSession = subscribeCallSession(createdId, (session) => {
+            if (cancelled || endingRef.current) return;
+            handleRemoteSessionState(session);
+            if (
+              session?.answer?.sdp &&
+              session.answer.sdp !== lastHandledAnswerRef.current &&
+              !endingRef.current
+            ) {
+              lastHandledAnswerRef.current = session.answer.sdp;
+              remoteDescSetRef.current = true;
+              void pc
+                .setRemoteDescription(new RTCSessionDescription(session.answer))
+                .then(() => flushPendingRemoteCandidates(pc))
+                .catch((err) => {
+                  console.warn('setRemoteDescription (answer) error:', err);
+                });
+            }
+          });
+
+          attachCandidateListener(createdId);
+        } else {
+          const cid = propCallId;
+          if (!cid) {
+            endCallLocally('Arama bulunamadı', false);
+            return;
+          }
+          activeCallIdRef.current = cid;
+          callDocCreatedRef.current = true;
+
+          // Check live call status BEFORE answering so we never revive a call the caller just ended
+          const liveDoc = await getCallSessionDoc(cid).catch(() => null);
+          if (cancelled || endingRef.current) return;
+          if (
+            liveDoc &&
+            (liveDoc.status === 'ended' ||
+              liveDoc.status === 'declined' ||
+              liveDoc.status === 'missed')
+          ) {
+            endCallLocally('Arama sonlandı', false);
+            return;
+          }
+
+          const answerWithOffer = async (offerPayload: CallSdpPayload) => {
+            if (
+              offerPayload.sdp === lastHandledOfferRef.current ||
+              cancelled ||
+              endingRef.current
+            ) {
+              return;
+            }
+            lastHandledOfferRef.current = offerPayload.sdp;
+            remoteDescSetRef.current = true;
+            await pc.setRemoteDescription(new RTCSessionDescription(offerPayload));
+            await flushPendingRemoteCandidates(pc);
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+            if (cancelled || endingRef.current) return;
+            // Re-check before flipping status to active
+            const fresh = await getCallSessionDoc(cid).catch(() => null);
+            if (
+              cancelled ||
+              endingRef.current ||
+              (fresh &&
+                (fresh.status === 'ended' ||
+                  fresh.status === 'declined' ||
+                  fresh.status === 'missed'))
+            ) {
+              endCallLocally('Arama sonlandı', false);
+              return;
+            }
+            if (answer.sdp) {
+              await updateCallSessionDoc(cid, {
+                status: 'active',
+                answer: { type: 'answer', sdp: answer.sdp },
+              });
+            } else {
+              await updateCallSessionDoc(cid, { status: 'active' });
+            }
+            await flushQueuedLocalCandidates(cid, selfUid);
+            setCallStatus('active');
+          };
+
+          // Subscribe FIRST so remote hangup is received instantly even while answering
+          unsubSession = subscribeCallSession(cid, (session) => {
+            if (cancelled || endingRef.current) return;
+            handleRemoteSessionState(session);
+            if (
+              session?.offer?.sdp &&
+              session.offer.sdp !== lastHandledOfferRef.current &&
+              !endingRef.current
+            ) {
+              void answerWithOffer(session.offer).catch((err) => {
+                console.warn('answerWithOffer error:', err);
+              });
+            }
+          });
+
+          attachCandidateListener(cid);
+
+          const initialOffer = initialOfferRef.current ?? liveDoc?.offer ?? null;
+          if (initialOffer && !remoteDescSetRef.current) {
+            await answerWithOffer(initialOffer);
+          }
+        }
+      } catch (err) {
+        console.warn('Call setup error:', err);
+        if (!cancelled && !endingRef.current) {
+          setMediaNotice('Arama başlatılamadı. Bağlantını kontrol et.');
+        }
+      }
+    };
+
+    void setupCall();
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('pagehide', handlePageHide);
+      cleanupMedia();
+    };
+  }, [isCaller, mode, propCallId, selfUid]);
+
+  const toggleMic = () => {
+    const nextMuted = !muted;
+    setMuted(nextMuted);
+    localStreamRef.current?.getAudioTracks().forEach((track) => {
+      track.enabled = !nextMuted;
+    });
+  };
+
+  const toggleCamera = () => {
+    const nextEnabled = !videoEnabled;
+    const videoTracks = localStreamRef.current?.getVideoTracks() ?? [];
+    if (videoTracks.length === 0 && nextEnabled) {
+      onShowToast('Bu aramada kamera akışı bulunmuyor');
+      return;
+    }
+    setVideoEnabled(nextEnabled);
+    videoTracks.forEach((track) => {
+      track.enabled = nextEnabled;
+    });
+  };
+
+  const flipCamera = async () => {
+    const nextFacing: 'user' | 'environment' = facingMode === 'user' ? 'environment' : 'user';
+    if (!navigator.mediaDevices?.getUserMedia || !pcRef.current) {
+      onShowToast('Bu cihazda kamera değiştirme desteklenmiyor');
+      return;
+    }
+
+    const oldVideoTracks = localStreamRef.current?.getVideoTracks() ?? [];
+    const previousTrack = oldVideoTracks[0];
+    const previousSettings = previousTrack?.getSettings?.() ?? {};
+    const previousDeviceId = previousSettings.deviceId;
+    const sender =
+      pcRef.current.getSenders().find((s) => s.track && s.track.kind === 'video') ??
+      pcRef.current
+        .getTransceivers()
+        .find((tr) => tr.sender.track?.kind === 'video' || tr.receiver.track?.kind === 'video')
+        ?.sender;
+
+    // Enumerate available video devices BEFORE stopping the active track (labels/ids stay visible)
+    let otherCameraId: string | undefined;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const cams = devices.filter((d) => d.kind === 'videoinput');
+      const byLabel = cams.find((cam) => {
+        const lbl = cam.label.toLowerCase();
+        if (nextFacing === 'environment') {
+          return /back|rear|environment|arka|main|wide/.test(lbl) && cam.deviceId !== previousDeviceId;
+        }
+        return /front|user|selfie|facetime|ön/.test(lbl) && cam.deviceId !== previousDeviceId;
+      });
+      const fallbackOther = cams.find((cam) => cam.deviceId && cam.deviceId !== previousDeviceId);
+      otherCameraId = byLabel?.deviceId ?? fallbackOther?.deviceId;
+    } catch {
+      // ignore enumeration failures
+    }
+
+    // Release hardware camera lock first so Android/iOS allow opening the opposite lens
+    oldVideoTracks.forEach((t) => {
+      t.stop();
+      localStreamRef.current?.removeTrack(t);
+    });
+
+    const attempts: MediaTrackConstraints[] = [
+      { facingMode: { exact: nextFacing }, width: { ideal: 640 }, height: { ideal: 480 } },
+    ];
+    if (otherCameraId) {
+      attempts.push({
+        deviceId: { exact: otherCameraId },
+        width: { ideal: 640 },
+        height: { ideal: 480 },
+      });
+    }
+    attempts.push({ facingMode: nextFacing, width: { ideal: 640 }, height: { ideal: 480 } });
+
+    let nextStream: MediaStream | null = null;
+    for (const videoConstraint of attempts) {
+      try {
+        nextStream = await navigator.mediaDevices.getUserMedia({ video: videoConstraint, audio: false });
+        if (nextStream.getVideoTracks().length > 0) break;
+        nextStream.getTracks().forEach((t) => t.stop());
+        nextStream = null;
+      } catch {
+        // try next constraint
+      }
+    }
+
+    if (!nextStream) {
+      // Recover previous camera so the call never stays stuck with a black video preview
+      try {
+        const recoverConstraint: MediaTrackConstraints = previousDeviceId
+          ? { deviceId: { exact: previousDeviceId } }
+          : { facingMode };
+        const recovered = await navigator.mediaDevices.getUserMedia({
+          video: recoverConstraint,
+          audio: false,
+        });
+        const recTrack = recovered.getVideoTracks()[0];
+        if (recTrack) {
+          recTrack.enabled = videoEnabled;
+          if (!localStreamRef.current) localStreamRef.current = new MediaStream();
+          localStreamRef.current.addTrack(recTrack);
+          if (sender) await sender.replaceTrack(recTrack);
+          if (localVideoRef.current) {
+            localVideoRef.current.srcObject = localStreamRef.current;
+          }
+          setHasLocalVideo(true);
+        }
+      } catch {
+        // ignore recovery failure
+      }
+      onShowToast('Arka/diğer kamera açılamadı');
+      return;
+    }
+
+    try {
+      const newTrack = nextStream.getVideoTracks()[0];
+      newTrack.enabled = videoEnabled;
+      if (sender) {
+        await sender.replaceTrack(newTrack);
+      }
+      if (!localStreamRef.current) {
+        localStreamRef.current = new MediaStream();
+      }
+      localStreamRef.current.addTrack(newTrack);
+      if (localVideoRef.current) {
+        localVideoRef.current.srcObject = localStreamRef.current;
+        void localVideoRef.current.play().catch(() => {});
+      }
+      setHasLocalVideo(true);
+      const actualFacing = newTrack.getSettings?.().facingMode;
+      setFacingMode(
+        actualFacing === 'environment' || actualFacing === 'user' ? actualFacing : nextFacing
+      );
+      onShowToast(nextFacing === 'environment' ? 'Arka kameraya geçildi' : 'Ön kameraya geçildi');
+    } catch {
+      onShowToast('Kamera değiştirilemedi');
+    }
+  };
+
+  const handleHangup = () => {
+    endCallLocally('Arama sonlandı', true);
+  };
+
+  const mm = String(Math.floor(seconds / 60)).padStart(2, '0');
+  const ss = String(seconds % 60).padStart(2, '0');
+  const statusText =
+    callStatus === 'active'
+      ? `${mm}:${ss}`
+      : callStatus === 'ringing'
+        ? 'Çalıyor...'
+        : callStatus === 'connecting'
+          ? 'Bağlanıyor...'
+          : 'Sonlandırıldı';
+
+  return (
+    <div
+      onClick={() => {
+        if (audioBlocked) tryPlayRemoteAudio();
+      }}
+      className="skynet-page-in relative min-h-dvh w-full bg-background text-white flex flex-col justify-between overflow-hidden"
+    >
+      {/* Keep audio element mounted & non-display:none so mobile/desktop browsers always play remote voice */}
+      <audio
+        ref={remoteAudioRef}
+        autoPlay
+        playsInline
+        className="sr-only pointer-events-none"
+      />
+
+      {videoEnabled ? (
+        <div className="absolute inset-0">
+          <video
+            ref={remoteVideoRef}
+            autoPlay
+            playsInline
+            muted
+            className={`w-full h-full object-cover transition-opacity duration-300 ${
+              hasRemoteVideo ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
+          {!hasRemoteVideo && (
+            <SafeImage
+              src={contact.avatar}
+              alt={contact.name}
+              className="absolute inset-0 w-full h-full object-cover scale-105 opacity-75"
+            />
+          )}
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-b from-black/70 via-black/25 to-black/85"
+          />
+        </div>
+      ) : (
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-[radial-gradient(ellipse_75%_60%_at_50%_40%,rgba(255,0,102,0.22)_0%,rgba(2,3,5,0.95)_65%,#020305_100%)]"
+        />
+      )}
+
+      <div className="relative z-10 px-6 pt-8 flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-[12px] font-medium text-white/75">
+            {videoEnabled ? 'Görüntülü Arama' : 'Sesli Arama'}
+          </p>
+          <h1 className="text-[24px] font-semibold text-white mt-0.5 truncate">
+            {contact.name}
+          </h1>
+          <p className="text-[14px] text-white/80 tabular-nums mt-0.5">
+            {statusText}
+          </p>
+          {mediaNotice && (
+            <p className="mt-2 text-[12px] text-highlight-yellow bg-black/55 border border-highlight-yellow/30 rounded-full px-3 py-1 inline-block">
+              {mediaNotice}
+            </p>
+          )}
+          {audioBlocked && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                tryPlayRemoteAudio();
+              }}
+              className="mt-2 inline-flex items-center gap-1.5 text-[12px] font-semibold text-white bg-primary hover:bg-primary-hover rounded-full px-3.5 py-1.5 cursor-pointer"
+            >
+              <Volume2 className="w-3.5 h-3.5" />
+              <span>Sesi Açmak İçin Dokun</span>
+            </button>
+          )}
+        </div>
+
+        {videoEnabled && (
+          <button
+            type="button"
+            onClick={() => void flipCamera()}
+            aria-label="Kamerayı çevir"
+            className="relative w-24 h-32 sm:w-28 sm:h-40 rounded-[20px] overflow-hidden border border-white/25 shadow-2xl bg-surface-container cursor-pointer shrink-0"
+          >
+            <video
+              ref={localVideoRef}
+              autoPlay
+              playsInline
+              muted
+              className={`w-full h-full object-cover transition-transform duration-300 ${
+                facingMode === 'user' ? '-scale-x-100' : ''
+              } ${hasLocalVideo ? 'opacity-100' : 'opacity-0'}`}
+            />
+            {!hasLocalVideo && (
+              <SafeImage
+                src={selfProfile.avatar}
+                alt={selfProfile.name}
+                fallbackLabel={selfProfile.name}
+                className="absolute inset-0 w-full h-full object-cover"
+              />
+            )}
+            <span className="absolute bottom-2 right-2 w-7 h-7 rounded-full bg-black/55 flex items-center justify-center text-white">
+              <RefreshCw className="w-3.5 h-3.5" />
+            </span>
+          </button>
+        )}
+      </div>
+
+      {!videoEnabled && (
+        <div className="relative z-10 flex-1 flex items-center justify-center">
+          <div className="relative flex items-center justify-center">
+            <span
+              aria-hidden="true"
+              className="call-pulse-ring absolute w-48 h-48 rounded-full border border-primary/40"
+            />
+            <span
+              aria-hidden="true"
+              className="call-pulse-ring [animation-delay:0.8s] absolute w-48 h-48 rounded-full border border-primary/30"
+            />
+            <div className="relative p-1.5 rounded-full bg-gradient-to-tr from-primary to-highlight-yellow shadow-2xl">
+              <SafeImage
+                src={contact.avatar}
+                alt={contact.name}
+                fallbackLabel={contact.name}
+                className="w-36 h-36 sm:w-44 sm:h-44 rounded-full object-cover border-4 border-background"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="relative z-10 px-6 pb-[max(2.5rem,env(safe-area-inset-bottom))] pt-6 flex flex-col items-center gap-3.5">
+        {(muted || !speaker || (mode === 'video' && !videoEnabled)) && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="text-[12px] font-medium text-white/90 bg-black/55 backdrop-blur-md border border-white/15 px-3.5 py-1.5 rounded-full"
+          >
+            {[
+              muted ? 'Mikrofon kapalı' : null,
+              !speaker ? 'Hoparlör kapalı' : null,
+              mode === 'video' && !videoEnabled ? 'Kamera kapalı' : null,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </div>
+        )}
+        <div className="flex items-center gap-3 sm:gap-4 px-5 py-3.5 rounded-full bg-black/55 backdrop-blur-xl border border-white/15">
+          <button
+            type="button"
+            onClick={toggleMic}
+            aria-label={muted ? 'Mikrofonu aç' : 'Mikrofonu kapat'}
+            className={`w-12 h-12 rounded-full flex items-center justify-center active:scale-95 transition-all cursor-pointer ${
+              muted
+                ? 'bg-white text-background'
+                : 'bg-white/15 text-white hover:bg-white/25'
+            }`}
+          >
+            {muted ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleCamera}
+            aria-label={videoEnabled ? 'Kamerayı kapat' : 'Kamerayı aç'}
+            className={`w-12 h-12 rounded-full flex items-center justify-center active:scale-95 transition-all cursor-pointer ${
+              !videoEnabled
+                ? 'bg-white text-background'
+                : 'bg-white/15 text-white hover:bg-white/25'
+            }`}
+          >
+            {videoEnabled ? (
+              <Camera className="w-5 h-5" />
+            ) : (
+              <CameraOff className="w-5 h-5" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSpeaker((s) => !s)}
+            aria-label={speaker ? 'Hoparlörü kapat' : 'Hoparlörü aç'}
+            className={`w-12 h-12 rounded-full flex items-center justify-center active:scale-95 transition-all cursor-pointer ${
+              !speaker
+                ? 'bg-white text-background'
+                : 'bg-white/15 text-white hover:bg-white/25'
+            }`}
+          >
+            {speaker ? (
+              <Volume2 className="w-5 h-5" />
+            ) : (
+              <VolumeX className="w-5 h-5" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleHangup}
+            aria-label="Aramayı sonlandır"
+            className="w-14 h-12 rounded-full bg-primary hover:bg-primary-hover text-white flex items-center justify-center active:scale-95 transition-all cursor-pointer"
+          >
+            <PhoneOff className="w-5 h-5" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

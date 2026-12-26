@@ -1,0 +1,660 @@
+<!DOCTYPE html><html lang="tr" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sohbetler — Mobile</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="bce63027fd59dd6e===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#FF0066',
+        'primary-hover': '#D90057',
+        'on-primary': '#1A1A1A',
+        'background': '#020305',
+        'on-background': '#FFFFFF',
+        'surface': '#020305',
+        'surface-elevated': '#0B0D10',
+        'surface-container': '#12141A',
+        'surface-container-high': '#1B1E26',
+        'on-surface': '#FFFFFF',
+        'on-surface-variant': '#B3B5B8',
+        'outline': '#6B7280',
+        'outline-variant': '#1F2229',
+        'outgoing-bubble': '#1B1E26',
+        'on-outgoing-bubble': '#FFFFFF',
+        'incoming-bubble': '#12141A',
+        'on-incoming-bubble': '#F3F4F6',
+        'highlight-yellow': '#FFDA07',
+        'on-highlight-yellow': '#020305',
+        'status-connected': '#22C55E',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '16px',
+        'md': '24px',
+        'lg': '28px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '20px',
+        'panel-pad': '24px',
+      },
+      fontFamily: {
+        'headline': ['"Poppins"', 'sans-serif'],
+        'body': ['"Poppins"', 'sans-serif'],
+        'label': ['"Poppins"', 'sans-serif'],
+      },
+      fontSize: {
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-md': ['16px', { lineHeight: '22px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'message-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'message-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'message-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    html { scroll-behavior: smooth; background-color: #020305; }
+    a, button { -webkit-tap-highlight-color: transparent; }
+    @view-transition { navigation: auto; }
+    @keyframes skynetPageIn {
+      from { opacity: 0.9; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes skynetLoaderOut {
+      0%, 80% { opacity: 1; visibility: visible; transform: scale(1); }
+      100% { opacity: 0; visibility: hidden; transform: scale(1.04); }
+    }
+    #skynet-page-loader {
+      display: none;
+    }
+    #skynet-page-loader.is-active {
+      display: flex;
+      animation: skynetLoaderOut 1800ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    body > div:first-of-type {
+      animation: skynetPageIn 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+  </style>
+</head>
+<body class="bg-background text-on-surface font-body antialiased selection:bg-primary selection:text-on-primary">
+
+  <aside id="skynet-page-loader" aria-hidden="true" class="fixed inset-0 z-[100] bg-background items-center justify-center pointer-events-none">
+    <div class="relative flex items-center justify-center w-20 h-20">
+      <span class="absolute inset-0 rounded-full border-2 border-primary/20 border-t-primary animate-spin"></span>
+      <span class="absolute inset-2 rounded-full bg-primary/10 blur-md"></span>
+      <img src="https://lh3.googleusercontent.com/aida/ALJJyrDIXyEO2YU1mw-ch2xcEnCOKcEvGhIxxUrPpFv22jtmCSOF8OWTMc_4jyZD1Vjhv7sGORB33k1uUBwP5Iyy8clSj0mt7uyY1Xb-R6qyoIJpejWYlKXtqxALRKTnlU-eDSTdGNcSRk_8YHkGBnF_LTKZwFcEZCmoW43lL5dSNt2RKasYoBOs44OKgeqjMX1comzb5cKYIxCoMkbN0ZoI7CCZtbFbSaVhZzoiwGCRgkBFI8o9jcDKnEe-Cd-EIf0" alt class="relative w-10 h-10 object-contain" data-stitch-original-src="8a86c7ac10cfe989===../../images/skynet_logo_minimal.png">
+    </div>
+  </aside>
+  <script>
+    (function () {
+      var loader = document.getElementById('skynet-page-loader');
+      var cameFromNav = false;
+      try {
+        if (window.name === 'skynet_nav') {
+          cameFromNav = true;
+          window.name = '';
+        }
+        if (sessionStorage.getItem('skynet_nav') === '1') {
+          cameFromNav = true;
+          sessionStorage.removeItem('skynet_nav');
+        }
+      } catch (_) {}
+      if (cameFromNav && loader) {
+        loader.classList.add('is-active');
+      }
+      document.addEventListener('click', function (e) {
+        var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+        if (a && a.getAttribute('href') && a.getAttribute('href').charAt(0) !== '#') {
+          try {
+            window.name = 'skynet_nav';
+            sessionStorage.setItem('skynet_nav', '1');
+          } catch (_) {}
+          if (loader) {
+            loader.classList.remove('is-active');
+            void loader.offsetWidth;
+            loader.classList.add('is-active');
+          }
+        }
+      }, true);
+    })();
+  </script>
+
+  <div class="min-h-screen w-full flex flex-col bg-surface-elevated">
+
+    <!-- Top Header Area with Centered Soft White Radial Glow -->
+    <div class="w-full bg-[radial-gradient(ellipse_80%_95%_at_50%_15%,rgba(255,255,255,0.18)_0%,rgba(255,255,255,0.06)_48%,transparent_82%)]">
+      <!-- iOS-style Status Bar -->
+      <div class="flex items-center justify-between px-panel-pad pt-gutter-md pb-gutter-sm">
+        <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface tabular-nums">9:41</span>
+        <div class="flex items-center gap-gutter-xs text-on-surface">
+          <span class="material-symbols-outlined text-body-sm" aria-hidden="true">signal_cellular_alt</span>
+          <span class="material-symbols-outlined text-body-sm" aria-hidden="true">wifi</span>
+          <span class="material-symbols-outlined text-body-sm" aria-hidden="true">battery_full</span>
+        </div>
+      </div>
+
+      <!-- Top Header -->
+      <header class="flex items-center justify-between px-panel-pad pt-gutter-sm pb-gutter-xl">
+        <a href="../mobile-chat-cards/ChatListCards.html" class="inline-flex items-center gap-gutter-sm">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrDIXyEO2YU1mw-ch2xcEnCOKcEvGhIxxUrPpFv22jtmCSOF8OWTMc_4jyZD1Vjhv7sGORB33k1uUBwP5Iyy8clSj0mt7uyY1Xb-R6qyoIJpejWYlKXtqxALRKTnlU-eDSTdGNcSRk_8YHkGBnF_LTKZwFcEZCmoW43lL5dSNt2RKasYoBOs44OKgeqjMX1comzb5cKYIxCoMkbN0ZoI7CCZtbFbSaVhZzoiwGCRgkBFI8o9jcDKnEe-Cd-EIf0" alt="SkyNet logo" class="w-8 h-8 object-contain" data-stitch-original-src="8a86c7ac10cfe989===../../images/skynet_logo_minimal.png">
+          <h1 data-design-text-token="headline-lg" class="font-headline text-headline-lg font-light text-on-surface">SkyNet</h1>
+        </a>
+        <div class="relative">
+          <button id="notif-toggle" type="button" aria-label="Bildirimler" aria-expanded="false" aria-controls="notif-panel" class="relative inline-flex items-center justify-center w-11 h-11 rounded-full bg-surface-container-high/60 border border-outline-variant text-on-surface hover:border-primary active:scale-95 transition-all duration-state-change">
+            <span class="material-symbols-outlined text-body-md" aria-hidden="true">notifications</span>
+            <span id="notif-badge" class="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-primary"></span>
+          </button>
+          <div id="notif-panel" role="dialog" aria-label="Bildirimler" aria-hidden="true" class="absolute right-0 mt-2 w-72 rounded-md bg-surface-container border border-outline-variant shadow-xl p-gutter-md z-30 flex flex-col gap-gutter-sm origin-top-right transition-all duration-200 ease-out opacity-0 scale-95 -translate-y-2 pointer-events-none">
+            <div class="flex items-center justify-between pb-gutter-xs border-b border-outline-variant">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Bildirimler</span>
+              <button id="notif-mark-read" type="button" data-design-text-token="label-sm" class="font-label text-label-sm text-primary hover:text-primary-hover">Okundu işaretle</button>
+            </div>
+            <a href="ActiveChatThread.html" class="flex items-start gap-gutter-sm p-gutter-sm rounded-sm hover:bg-surface-container-high transition-colors duration-state-change">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrAa1zwy00mSr-V6EpxzKzcyf0tib-AYjeLf3G5V4lsnFLWUHU4FC_PZy6FzUM_csdJAxZXyJAT-pS_z-O8cF4_-Zo40E8e0VJBWCCOhAx8x9z8dWyKRmGG-RPBPrXRQ6JtFrE8x6nPh5Chues6PDag7LTIQ4Kl60M92znVxjTtPgT_cGsbJ8eQ1WWde6vhqHJ_3W_KA03OjgcyQ3DXWBsy0e85SvEcyXtY7lJLXrwL5ULdO73ar" alt="Kelly Toy" class="w-8 h-8 rounded-full object-cover shrink-0" data-stitch-original-src="d106166645a84a27===../../images/avatar_kelly.jpg">
+              <div class="min-w-0 flex-1">
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface truncate">Kelly Toy yeni bir fotoğraf gönderdi</p>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">2 dk önce</span>
+              </div>
+              <span class="notif-dot w-2 h-2 rounded-full bg-primary mt-1.5 shrink-0"></span>
+            </a>
+            <a href="RoomChatThread.html" class="flex items-start gap-gutter-sm p-gutter-sm rounded-sm hover:bg-surface-container-high transition-colors duration-state-change">
+              <span class="w-8 h-8 rounded-full bg-surface-container-high border border-outline-variant flex items-center justify-center shrink-0 font-headline text-body-sm text-highlight-yellow">#</span>
+              <div class="min-w-0 flex-1">
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface truncate">#genel odasında yeni duyuru</p>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">14 dk önce</span>
+              </div>
+              <span class="notif-dot w-2 h-2 rounded-full bg-primary mt-1.5 shrink-0"></span>
+            </a>
+            <a href="JoinRoomSheet.html" class="flex items-start gap-gutter-sm p-gutter-sm rounded-sm hover:bg-surface-container-high transition-colors duration-state-change">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrCE2m8vm4-X2dWbGVRmoNMjCnitUBBA2xEx5CNlSWirs0EJed37-MFU_KekJflXAOMDbTa9l6i9CMoHlGoL4BblE8APM4E3ywGC7h0RSUP56WvnKH4DvRtXNWCw8KAUyt9Bvy9AtdSUxDqLOZyRvqguY9Dnv_rZLY-gd800tq1P3K_RQGpqWiGPqITfW_2Bw-CtufkjzB3-EFCPQK9N9Y2rhT8C3sIiYScJdHIcjPO3Mxc-xODxuA" alt="Oliver" class="w-8 h-8 rounded-full object-cover shrink-0" data-stitch-original-src="dfa05e6437eac4cb===../../images/avatar_oliver.jpg">
+              <div class="min-w-0 flex-1">
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface truncate">Oliver seni #müzik odasına davet etti</p>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">1 sa önce</span>
+              </div>
+            </a>
+          </div>
+        </div>
+      </header>
+    </div>
+
+    <!-- Rounded-Top Pure Black Content Sheet -->
+    <div class="flex-1 flex flex-col bg-background rounded-t-lg pt-gutter-xl">
+
+      <!-- Search & Filter Chips -->
+      <div class="px-panel-pad pb-gutter-lg flex flex-col gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm">
+          <div class="relative flex-1 flex items-center">
+            <span class="material-symbols-outlined text-on-surface-variant absolute left-4 pointer-events-none text-body-md" aria-hidden="true">search</span>
+            <label for="chats-search" class="sr-only">Sohbetlerde ara</label>
+            <input id="chats-search" type="search" placeholder="Sohbetlerde ara..." class="w-full rounded-full bg-surface-container border border-outline-variant pl-11 pr-4 py-gutter-md font-body text-body-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors duration-state-change">
+          </div>
+          <button id="new-chat-open" type="button" aria-label="Yeni sohbet başlat" class="inline-flex items-center justify-center gap-1 h-11 px-gutter-lg rounded-full bg-primary hover:bg-primary-hover text-on-primary font-label text-label-sm shrink-0 active:scale-95 transition-all duration-state-change">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">edit_square</span>
+            <span>Yeni</span>
+          </button>
+        </div>
+
+        <div class="flex items-center gap-gutter-sm" role="tablist" aria-label="Sohbet filtreleri">
+          <button type="button" data-filter="all" aria-selected="true" class="chat-filter-btn px-gutter-lg py-gutter-sm rounded-full bg-primary text-on-primary font-label text-label-sm transition-all duration-state-change">Tümü</button>
+          <button type="button" data-filter="unread" aria-selected="false" class="chat-filter-btn px-gutter-lg py-gutter-sm rounded-full bg-surface-container border border-outline-variant text-on-surface-variant hover:text-on-surface font-label text-label-sm transition-all duration-state-change">Okunmamış</button>
+          <button type="button" data-filter="online" aria-selected="false" class="chat-filter-btn px-gutter-lg py-gutter-sm rounded-full bg-surface-container border border-outline-variant text-on-surface-variant hover:text-on-surface font-label text-label-sm transition-all duration-state-change">Çevrimiçi</button>
+        </div>
+      </div>
+
+      <!-- Full Direct Chats List -->
+      <main class="flex-1 overflow-y-auto px-panel-pad pb-24 flex flex-col gap-gutter-md">
+        <div class="flex items-center justify-between">
+          <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">Tüm Sohbetler</h2>
+          <span id="chats-count" data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant tabular-nums">7 sohbet</span>
+        </div>
+
+        <div id="chats-list" class="flex flex-col gap-gutter-md">
+          <a href="ActiveChatThread.html" data-chat-row="kelly toy" data-unread="true" data-online="true" class="flex items-center gap-gutter-md p-gutter-md rounded-md bg-surface-container border border-outline-variant hover:border-primary/60 active:scale-[0.985] transition-all duration-state-change">
+            <span class="relative shrink-0">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrAa1zwy00mSr-V6EpxzKzcyf0tib-AYjeLf3G5V4lsnFLWUHU4FC_PZy6FzUM_csdJAxZXyJAT-pS_z-O8cF4_-Zo40E8e0VJBWCCOhAx8x9z8dWyKRmGG-RPBPrXRQ6JtFrE8x6nPh5Chues6PDag7LTIQ4Kl60M92znVxjTtPgT_cGsbJ8eQ1WWde6vhqHJ_3W_KA03OjgcyQ3DXWBsy0e85SvEcyXtY7lJLXrwL5ULdO73ar" alt="Kelly Toy" class="w-12 h-12 rounded-full object-cover" data-stitch-original-src="d106166645a84a27===../../images/avatar_kelly.jpg">
+              <span class="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-status-connected border-2 border-surface-container"></span>
+            </span>
+            <div class="flex-1 min-w-0 flex flex-col gap-gutter-xs">
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Kelly Toy</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant tabular-nums">21:25</span>
+              </div>
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant truncate">Hi! Same here. How&#39;s your day going?</p>
+                <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-gutter-xs rounded-full bg-primary text-on-primary font-label text-label-sm tabular-nums">3</span>
+              </div>
+            </div>
+          </a>
+
+          <a href="ActiveChatThread.html" data-chat-row="ava marie" data-unread="true" data-online="false" class="flex items-center gap-gutter-md p-gutter-md rounded-md bg-surface-container border border-outline-variant hover:border-primary/60 active:scale-[0.985] transition-all duration-state-change">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrDKQbOfVVs1jaxyHVDhwYdNvdJaxIkU-PCwUAL2QVsB7YPcTnzTUVQSoA-IJcehyqjNu-8n0ZMJkym8kKoPGwpgDCpq66Q-kB0oLh8vEMYnmhQZ5StcCWgjfJC7ITTsORnwEfASg4_po6-ln6yqghf89FpAJm7W2mmVyHVE9zOAMS2YUCU11zgI4CVrt-0rM0782TiI_5QolJ-qE06IwQKbddOQdIr27ZyEQCE5MCwOLaGmQMQr" alt="Ava Marie" class="w-12 h-12 rounded-full object-cover shrink-0" data-stitch-original-src="7d9c21f0fa0ed58d===../../images/avatar_arnova.jpg">
+            <div class="flex-1 min-w-0 flex flex-col gap-gutter-xs">
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Ava Marie</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant tabular-nums">19:23</span>
+              </div>
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant truncate">You seem fun, wanna chat?</p>
+                <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-gutter-xs rounded-full bg-primary text-on-primary font-label text-label-sm tabular-nums">2</span>
+              </div>
+            </div>
+          </a>
+
+          <a href="ActiveChatThread.html" data-chat-row="mia claire" data-unread="true" data-online="true" class="flex items-center gap-gutter-md p-gutter-md rounded-md bg-surface-container border border-outline-variant hover:border-primary/60 active:scale-[0.985] transition-all duration-state-change">
+            <span class="relative shrink-0">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrAa1zwy00mSr-V6EpxzKzcyf0tib-AYjeLf3G5V4lsnFLWUHU4FC_PZy6FzUM_csdJAxZXyJAT-pS_z-O8cF4_-Zo40E8e0VJBWCCOhAx8x9z8dWyKRmGG-RPBPrXRQ6JtFrE8x6nPh5Chues6PDag7LTIQ4Kl60M92znVxjTtPgT_cGsbJ8eQ1WWde6vhqHJ_3W_KA03OjgcyQ3DXWBsy0e85SvEcyXtY7lJLXrwL5ULdO73ar" alt="Mia Claire" class="w-12 h-12 rounded-full object-cover" data-stitch-original-src="d106166645a84a27===../../images/avatar_kelly.jpg">
+              <span class="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-status-connected border-2 border-surface-container"></span>
+            </span>
+            <div class="flex-1 min-w-0 flex flex-col gap-gutter-xs">
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Mia Claire</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant tabular-nums">18:50</span>
+              </div>
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant truncate">Coffee later this evening?</p>
+                <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-gutter-xs rounded-full bg-primary text-on-primary font-label text-label-sm tabular-nums">1</span>
+              </div>
+            </div>
+          </a>
+
+          <a href="ActiveChatThread.html" data-chat-row="natalia" data-unread="false" data-online="true" class="flex items-center gap-gutter-md p-gutter-md rounded-md bg-surface-container border border-outline-variant hover:border-primary/60 active:scale-[0.985] transition-all duration-state-change">
+            <span class="relative shrink-0">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrDrgOOUfRKq95WXeJdjIgRf6jQ5omX1MBZwLf9tUyoZS_9EgN24YTFRj1nBKtojSCga3VH0RJL4s23RJUwA-vub1OWJyaODIb-xoLofhu6HKTJHHaN11bwO_WwK0esGgzGSVYYjzQz31vSoxe5lKOWQevCQTsl3uJFoA0ZlB_S_le__Xb2hG-ja9qG3qjdITqzp1O0Zhv1nSe9b-p2_btUteevcItR1vM_cpDd2WEA2Km5bvLgkmFvl" alt="Natalia" class="w-12 h-12 rounded-full object-cover" data-stitch-original-src="11e37dc3ba3df0d5===../../images/avatar_natalia.jpg">
+              <span class="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-status-connected border-2 border-surface-container"></span>
+            </span>
+            <div class="flex-1 min-w-0 flex flex-col gap-gutter-xs">
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Natalia</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant tabular-nums">18:10</span>
+              </div>
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant truncate">Akşam 21:00&#39;de görüşürüz!</p>
+                <span class="material-symbols-outlined text-on-surface-variant text-body-sm" aria-hidden="true">done_all</span>
+              </div>
+            </div>
+          </a>
+
+          <a href="ActiveChatThread.html" data-chat-row="oliver bennett" data-unread="false" data-online="false" class="flex items-center gap-gutter-md p-gutter-md rounded-md bg-surface-container border border-outline-variant hover:border-primary/60 active:scale-[0.985] transition-all duration-state-change">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCE2m8vm4-X2dWbGVRmoNMjCnitUBBA2xEx5CNlSWirs0EJed37-MFU_KekJflXAOMDbTa9l6i9CMoHlGoL4BblE8APM4E3ywGC7h0RSUP56WvnKH4DvRtXNWCw8KAUyt9Bvy9AtdSUxDqLOZyRvqguY9Dnv_rZLY-gd800tq1P3K_RQGpqWiGPqITfW_2Bw-CtufkjzB3-EFCPQK9N9Y2rhT8C3sIiYScJdHIcjPO3Mxc-xODxuA" alt="Oliver Bennett" class="w-12 h-12 rounded-full object-cover shrink-0" data-stitch-original-src="dfa05e6437eac4cb===../../images/avatar_oliver.jpg">
+            <div class="flex-1 min-w-0 flex flex-col gap-gutter-xs">
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Oliver Bennett</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant tabular-nums">17:12</span>
+              </div>
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant truncate">Sent you the playlist link!</p>
+                <span class="material-symbols-outlined text-on-surface-variant text-body-sm" aria-hidden="true">done_all</span>
+              </div>
+            </div>
+          </a>
+
+          <a href="ActiveChatThread.html" data-chat-row="sofia loren" data-unread="false" data-online="false" class="flex items-center gap-gutter-md p-gutter-md rounded-md bg-surface-container border border-outline-variant hover:border-primary/60 active:scale-[0.985] transition-all duration-state-change">
+            <span class="relative shrink-0">
+              <span class="block w-12 h-12 rounded-full overflow-hidden">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrD--2y4QpRndXvIhN2qg0iJUdbV94_HTg6RCohN7G7Lx-YaARNAl48p6w9fXLOKsoxKqNEPb8mS9Ny5TSuduq-DD6hie2LCc7BTVVEIbkCpWqhbxXhCvGoZHCWFoNS8fxRmPHpHeULTvq2AS7Kpr7DTUFBjJ2rp4W4MxIONrYqDjBwH13tXbrVTNdrirTSg04cVnaUvhrB3VKoRogzC0g51rErJUTqkCRqFDAtkn3YpBfDrKhJC" alt="Sofia Loren" class="w-full h-full object-cover scale-150" data-stitch-original-src="40aa1359a51fabe9===../../images/avatar_sofia.jpg">
+              </span>
+            </span>
+            <div class="flex-1 min-w-0 flex flex-col gap-gutter-xs">
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Sofia Loren</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant tabular-nums">16:05</span>
+              </div>
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant truncate">See you in #genel soon</p>
+                <span class="material-symbols-outlined text-on-surface-variant text-body-sm" aria-hidden="true">done</span>
+              </div>
+            </div>
+          </a>
+
+          <a href="ActiveChatThread.html" data-chat-row="anna rose" data-unread="false" data-online="true" class="flex items-center gap-gutter-md p-gutter-md rounded-md bg-surface-container border border-outline-variant hover:border-primary/60 active:scale-[0.985] transition-all duration-state-change">
+            <span class="relative shrink-0">
+              <span class="block w-12 h-12 rounded-full overflow-hidden">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrD--2y4QpRndXvIhN2qg0iJUdbV94_HTg6RCohN7G7Lx-YaARNAl48p6w9fXLOKsoxKqNEPb8mS9Ny5TSuduq-DD6hie2LCc7BTVVEIbkCpWqhbxXhCvGoZHCWFoNS8fxRmPHpHeULTvq2AS7Kpr7DTUFBjJ2rp4W4MxIONrYqDjBwH13tXbrVTNdrirTSg04cVnaUvhrB3VKoRogzC0g51rErJUTqkCRqFDAtkn3YpBfDrKhJC" alt="Anna Rose" class="w-full h-full object-cover scale-150" data-stitch-original-src="40aa1359a51fabe9===../../images/avatar_sofia.jpg">
+              </span>
+              <span class="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-status-connected border-2 border-surface-container"></span>
+            </span>
+            <div class="flex-1 min-w-0 flex flex-col gap-gutter-xs">
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Anna Rose</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant tabular-nums">14:40</span>
+              </div>
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant truncate">Hey! How&#39;s it going?</p>
+                <span class="material-symbols-outlined text-on-surface-variant text-body-sm" aria-hidden="true">done_all</span>
+              </div>
+            </div>
+          </a>
+        </div>
+      </main>
+
+      <!-- Bottom Tab Bar -->
+      <nav aria-label="Primary navigation" class="fixed bottom-0 inset-x-0 z-20 grid grid-cols-4 items-center px-gutter-sm py-gutter-md bg-background/55 backdrop-blur-md border-t border-outline-variant/60">
+        <a href="../mobile-chat-cards/ChatListCards.html" class="flex flex-col items-center justify-center gap-gutter-xs text-on-surface-variant hover:text-on-surface active:scale-95 transition-all duration-state-change">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true" style="font-variation-settings: &#39;FILL&#39; 0, &#39;wght&#39; 300;">home</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Home</span>
+        </a>
+        <a href="AllChats.html" aria-current="page" class="relative flex flex-col items-center justify-center gap-gutter-xs text-on-surface active:scale-95 transition-transform duration-state-change">
+          <span aria-hidden="true" class="pointer-events-none absolute -top-gutter-md left-1/2 -translate-x-1/2 w-24 h-16 bg-[radial-gradient(ellipse_75%_80%_at_50%_0%,rgba(255,255,255,0.34)_0%,rgba(255,255,255,0.10)_45%,transparent_80%)]"></span>
+          <span class="material-symbols-outlined relative text-headline-md text-on-surface" aria-hidden="true" style="font-variation-settings: &#39;FILL&#39; 1, &#39;wght&#39; 400;">sms</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm relative text-on-surface">Chats</span>
+        </a>
+        <a href="AllRooms.html" class="flex flex-col items-center justify-center gap-gutter-xs text-on-surface-variant hover:text-on-surface active:scale-95 transition-all duration-state-change">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true" style="font-variation-settings: &#39;FILL&#39; 0, &#39;wght&#39; 300;">forum</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Rooms</span>
+        </a>
+        <a href="ProfileSettings.html" class="flex flex-col items-center justify-center gap-gutter-xs text-on-surface-variant hover:text-on-surface active:scale-95 transition-all duration-state-change">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true" style="font-variation-settings: &#39;FILL&#39; 0, &#39;wght&#39; 300;">person</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Profile</span>
+        </a>
+      </nav>
+    </div>
+
+  </div>
+
+  <script>
+    (function () {
+      const searchInput = document.getElementById('chats-search');
+      const filterBtns = document.querySelectorAll('.chat-filter-btn');
+      const rows = document.querySelectorAll('[data-chat-row]');
+      let activeFilter = 'all';
+
+      function applyFilters() {
+        const q = searchInput.value.trim().toLowerCase();
+        rows.forEach(function (row) {
+          const matchesQuery = !q || row.getAttribute('data-chat-row').includes(q);
+          const matchesTab =
+            activeFilter === 'all' ||
+            (activeFilter === 'unread' && row.getAttribute('data-unread') === 'true') ||
+            (activeFilter === 'online' && row.getAttribute('data-online') === 'true');
+          row.hidden = !(matchesQuery && matchesTab);
+        });
+      }
+
+      searchInput.addEventListener('input', applyFilters);
+
+      filterBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          activeFilter = btn.getAttribute('data-filter');
+          filterBtns.forEach(function (b) {
+            b.setAttribute('aria-selected', 'false');
+            b.classList.remove('bg-primary', 'text-on-primary');
+            b.classList.add('bg-surface-container', 'border', 'border-outline-variant', 'text-on-surface-variant');
+          });
+          btn.setAttribute('aria-selected', 'true');
+          btn.classList.remove('bg-surface-container', 'border', 'border-outline-variant', 'text-on-surface-variant');
+          btn.classList.add('bg-primary', 'text-on-primary');
+          applyFilters();
+        });
+      });
+
+      const notifToggle = document.getElementById('notif-toggle');
+      const notifPanel = document.getElementById('notif-panel');
+      const notifBadge = document.getElementById('notif-badge');
+      const notifMarkRead = document.getElementById('notif-mark-read');
+      if (notifToggle && notifPanel) {
+        let isOpen = false;
+        function setNotifOpen(next) {
+          isOpen = next;
+          notifToggle.setAttribute('aria-expanded', String(next));
+          notifPanel.setAttribute('aria-hidden', String(!next));
+          if (next) {
+            notifPanel.classList.remove('opacity-0', 'scale-95', '-translate-y-2', 'pointer-events-none');
+            notifPanel.classList.add('opacity-100', 'scale-100', 'translate-y-0', 'pointer-events-auto');
+          } else {
+            notifPanel.classList.remove('opacity-100', 'scale-100', 'translate-y-0', 'pointer-events-auto');
+            notifPanel.classList.add('opacity-0', 'scale-95', '-translate-y-2', 'pointer-events-none');
+          }
+        }
+        notifToggle.addEventListener('click', function (e) {
+          e.stopPropagation();
+          setNotifOpen(!isOpen);
+        });
+        document.addEventListener('click', function (e) {
+          if (isOpen && !notifPanel.contains(e.target) && !notifToggle.contains(e.target)) {
+            setNotifOpen(false);
+          }
+        });
+        document.addEventListener('keydown', function (e) {
+          if (e.key === 'Escape' && isOpen) {
+            setNotifOpen(false);
+          }
+        });
+      }
+      if (notifMarkRead) {
+        notifMarkRead.addEventListener('click', function () {
+          if (notifBadge) notifBadge.hidden = true;
+          document.querySelectorAll('.notif-dot').forEach(function (dot) {
+            dot.hidden = true;
+          });
+        });
+      }
+    })();
+  </script>
+
+  <!-- New Chat Modal (Yeni Sohbet Başlat) -->
+  <div id="new-chat-modal" role="dialog" aria-modal="true" aria-label="Yeni Sohbet Başlat" aria-hidden="true" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end justify-center transition-all duration-200 ease-out opacity-0 pointer-events-none">
+    <div id="new-chat-sheet" class="w-full max-w-[390px] rounded-t-lg bg-surface-elevated border-t border-outline-variant p-panel-pad flex flex-col gap-gutter-lg translate-y-6 transition-transform duration-200 ease-out">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="w-2 h-2 rounded-full bg-primary"></span>
+          <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">Yeni Sohbet</h2>
+        </div>
+        <button id="new-chat-close" type="button" aria-label="Kapat" class="w-9 h-9 rounded-full bg-surface-container border border-outline-variant flex items-center justify-center text-on-surface-variant hover:text-on-surface active:scale-95 transition-all">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+        </button>
+      </div>
+
+      <div class="relative flex items-center">
+        <span class="material-symbols-outlined text-on-surface-variant absolute left-4 pointer-events-none text-body-md" aria-hidden="true">person_search</span>
+        <input id="new-chat-search" type="text" placeholder="İsim veya @kullanıcıadı yaz..." class="w-full rounded-full bg-surface-container border border-outline-variant pl-11 pr-4 py-3 font-body text-body-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:border-primary">
+      </div>
+
+      <!-- Suggested Contacts -->
+      <div class="flex flex-col gap-gutter-xs max-h-52 overflow-y-auto">
+        <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant pb-1">Kişiler</span>
+        <button type="button" data-pick-name="Deniz Kaya" data-pick-avatar="../../images/avatar_natalia.jpg" class="new-chat-pick flex items-center gap-gutter-md p-gutter-sm rounded-md hover:bg-surface-container transition-colors text-left">
+          <span class="relative shrink-0">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrDrgOOUfRKq95WXeJdjIgRf6jQ5omX1MBZwLf9tUyoZS_9EgN24YTFRj1nBKtojSCga3VH0RJL4s23RJUwA-vub1OWJyaODIb-xoLofhu6HKTJHHaN11bwO_WwK0esGgzGSVYYjzQz31vSoxe5lKOWQevCQTsl3uJFoA0ZlB_S_le__Xb2hG-ja9qG3qjdITqzp1O0Zhv1nSe9b-p2_btUteevcItR1vM_cpDd2WEA2Km5bvLgkmFvl" alt="Deniz Kaya" class="w-10 h-10 rounded-full object-cover" data-stitch-original-src="11e37dc3ba3df0d5===../../images/avatar_natalia.jpg">
+            <span class="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-status-connected border-2 border-surface-elevated"></span>
+          </span>
+          <div class="flex-1 min-w-0">
+            <p class="font-label text-label-md text-on-surface truncate">Deniz Kaya</p>
+            <span class="font-body text-body-sm text-on-surface-variant">@denizkaya • Çevrimiçi</span>
+          </div>
+          <span class="material-symbols-outlined text-primary text-[18px]" aria-hidden="true">arrow_forward</span>
+        </button>
+
+        <button type="button" data-pick-name="Ece Yılmaz" data-pick-avatar="../../images/avatar_sofia.jpg" class="new-chat-pick flex items-center gap-gutter-md p-gutter-sm rounded-md hover:bg-surface-container transition-colors text-left">
+          <span class="relative shrink-0 w-10 h-10 rounded-full overflow-hidden">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrD--2y4QpRndXvIhN2qg0iJUdbV94_HTg6RCohN7G7Lx-YaARNAl48p6w9fXLOKsoxKqNEPb8mS9Ny5TSuduq-DD6hie2LCc7BTVVEIbkCpWqhbxXhCvGoZHCWFoNS8fxRmPHpHeULTvq2AS7Kpr7DTUFBjJ2rp4W4MxIONrYqDjBwH13tXbrVTNdrirTSg04cVnaUvhrB3VKoRogzC0g51rErJUTqkCRqFDAtkn3YpBfDrKhJC" alt="Ece Yılmaz" class="w-full h-full object-cover scale-150" data-stitch-original-src="40aa1359a51fabe9===../../images/avatar_sofia.jpg">
+          </span>
+          <div class="flex-1 min-w-0">
+            <p class="font-label text-label-md text-on-surface truncate">Ece Yılmaz</p>
+            <span class="font-body text-body-sm text-on-surface-variant">@eceylmz</span>
+          </div>
+          <span class="material-symbols-outlined text-primary text-[18px]" aria-hidden="true">arrow_forward</span>
+        </button>
+
+        <button type="button" data-pick-name="Mert Demir" data-pick-avatar="../../images/avatar_oliver.jpg" class="new-chat-pick flex items-center gap-gutter-md p-gutter-sm rounded-md hover:bg-surface-container transition-colors text-left">
+          <span class="relative shrink-0">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCE2m8vm4-X2dWbGVRmoNMjCnitUBBA2xEx5CNlSWirs0EJed37-MFU_KekJflXAOMDbTa9l6i9CMoHlGoL4BblE8APM4E3ywGC7h0RSUP56WvnKH4DvRtXNWCw8KAUyt9Bvy9AtdSUxDqLOZyRvqguY9Dnv_rZLY-gd800tq1P3K_RQGpqWiGPqITfW_2Bw-CtufkjzB3-EFCPQK9N9Y2rhT8C3sIiYScJdHIcjPO3Mxc-xODxuA" alt="Mert Demir" class="w-10 h-10 rounded-full object-cover" data-stitch-original-src="dfa05e6437eac4cb===../../images/avatar_oliver.jpg">
+            <span class="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-status-connected border-2 border-surface-elevated"></span>
+          </span>
+          <div class="flex-1 min-w-0">
+            <p class="font-label text-label-md text-on-surface truncate">Mert Demir</p>
+            <span class="font-body text-body-sm text-on-surface-variant">@mertdemir • Çevrimiçi</span>
+          </div>
+          <span class="material-symbols-outlined text-primary text-[18px]" aria-hidden="true">arrow_forward</span>
+        </button>
+      </div>
+
+      <form id="new-chat-form" class="flex items-center gap-gutter-sm">
+        <input id="new-chat-first-msg" type="text" placeholder="İlk mesajını yaz (isteğe bağlı)..." class="flex-1 rounded-full bg-surface-container border border-outline-variant px-4 py-3 font-body text-body-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:border-primary">
+        <button type="submit" class="px-5 py-3 rounded-full bg-primary hover:bg-primary-hover text-on-primary font-label text-label-sm shrink-0 active:scale-95 transition-all">Başlat</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="chats-toast" role="status" aria-live="polite" class="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-surface-container border border-primary/50 font-label text-label-sm text-on-surface shadow-lg opacity-0 transition-opacity duration-200 pointer-events-none">Sohbet başlatıldı ✓</div>
+
+  <script data-stitch-original-script="d106166645a84a27===../../images/avatar_kelly.jpg">
+    (function () {
+      const openBtn = document.getElementById('new-chat-open');
+      const modal = document.getElementById('new-chat-modal');
+      const sheet = document.getElementById('new-chat-sheet');
+      const closeBtn = document.getElementById('new-chat-close');
+      const searchInput = document.getElementById('new-chat-search');
+      const firstMsgInput = document.getElementById('new-chat-first-msg');
+      const form = document.getElementById('new-chat-form');
+      const picks = document.querySelectorAll('.new-chat-pick');
+      const chatsList = document.getElementById('chats-list');
+      const chatsCount = document.getElementById('chats-count');
+      const toast = document.getElementById('chats-toast');
+
+      if (!openBtn || !modal || !sheet) return;
+
+      let totalChats = 7;
+      let toastTimer = null;
+
+      function openModal() {
+        modal.setAttribute('aria-hidden', 'false');
+        modal.classList.remove('opacity-0', 'pointer-events-none');
+        modal.classList.add('opacity-100', 'pointer-events-auto');
+        sheet.classList.remove('translate-y-6');
+        sheet.classList.add('translate-y-0');
+        setTimeout(function () { searchInput.focus(); }, 120);
+      }
+
+      function closeModal() {
+        modal.setAttribute('aria-hidden', 'true');
+        modal.classList.remove('opacity-100', 'pointer-events-auto');
+        modal.classList.add('opacity-0', 'pointer-events-none');
+        sheet.classList.remove('translate-y-0');
+        sheet.classList.add('translate-y-6');
+      }
+
+      function showToast(msg) {
+        if (!toast) return;
+        toast.textContent = msg;
+        toast.classList.remove('opacity-0');
+        toast.classList.add('opacity-100');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+          toast.classList.remove('opacity-100');
+          toast.classList.add('opacity-0');
+        }, 2000);
+      }
+
+      function addChatAndClose(name, avatarSrc) {
+        const msg = firstMsgInput.value.trim() || 'Merhaba! 👋';
+        const row = document.createElement('a');
+        row.href = 'ActiveChatThread.html';
+        row.setAttribute('data-chat-row', name.toLowerCase());
+        row.setAttribute('data-unread', 'false');
+        row.setAttribute('data-online', 'true');
+        row.className = 'flex items-center gap-gutter-md p-gutter-md rounded-md bg-surface-container border border-primary/50 hover:border-primary active:scale-[0.985] transition-all duration-state-change';
+        row.innerHTML =
+          '<span class="relative shrink-0">' +
+            '<img src="' + avatarSrc + '" alt="" class="w-12 h-12 rounded-full object-cover">' +
+            '<span class="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-status-connected border-2 border-surface-container"></span>' +
+          '</span>' +
+          '<div class="flex-1 min-w-0 flex flex-col gap-gutter-xs">' +
+            '<div class="flex items-center justify-between gap-gutter-sm">' +
+              '<span class="font-label text-label-lg text-on-surface"></span>' +
+              '<span class="font-label text-label-sm text-primary tabular-nums">Az önce</span>' +
+            '</div>' +
+            '<div class="flex items-center justify-between gap-gutter-sm">' +
+              '<p class="font-body text-body-sm text-on-surface-variant truncate"></p>' +
+              '<span class="material-symbols-outlined text-primary text-body-sm" aria-hidden="true">done</span>' +
+            '</div>' +
+          '</div>';
+
+        row.querySelector('.font-label.text-label-lg').textContent = name;
+        row.querySelector('p').textContent = msg;
+
+        if (chatsList) chatsList.prepend(row);
+        totalChats += 1;
+        if (chatsCount) chatsCount.textContent = totalChats + ' sohbet';
+
+        searchInput.value = '';
+        firstMsgInput.value = '';
+        picks.forEach(function (p) { p.hidden = false; });
+        closeModal();
+        showToast(name + ' ile sohbet başlatıldı ✓');
+      }
+
+      openBtn.addEventListener('click', openModal);
+      closeBtn.addEventListener('click', closeModal);
+      modal.addEventListener('click', function (e) {
+        if (e.target === modal) closeModal();
+      });
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && modal.getAttribute('aria-hidden') === 'false') closeModal();
+      });
+
+      searchInput.addEventListener('input', function () {
+        const q = searchInput.value.trim().toLowerCase();
+        picks.forEach(function (p) {
+          const n = p.getAttribute('data-pick-name').toLowerCase();
+          p.hidden = q && !n.includes(q);
+        });
+      });
+
+      picks.forEach(function (p) {
+        p.addEventListener('click', function () {
+          addChatAndClose(p.getAttribute('data-pick-name'), p.getAttribute('data-pick-avatar'));
+        });
+      });
+
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        const customName = searchInput.value.trim().replace(/^@+/, '');
+        if (!customName) {
+          searchInput.focus();
+          return;
+        }
+        addChatAndClose(customName, 'https://lh3.googleusercontent.com/aida/ALJJyrAa1zwy00mSr-V6EpxzKzcyf0tib-AYjeLf3G5V4lsnFLWUHU4FC_PZy6FzUM_csdJAxZXyJAT-pS_z-O8cF4_-Zo40E8e0VJBWCCOhAx8x9z8dWyKRmGG-RPBPrXRQ6JtFrE8x6nPh5Chues6PDag7LTIQ4Kl60M92znVxjTtPgT_cGsbJ8eQ1WWde6vhqHJ_3W_KA03OjgcyQ3DXWBsy0e85SvEcyXtY7lJLXrwL5ULdO73ar');
+      });
+    })();
+  </script>
+
+</body></html>

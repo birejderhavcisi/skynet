@@ -1,0 +1,264 @@
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateProfile,
+  type User,
+} from 'firebase/auth';
+import { auth, googleProvider, testConnection } from '../lib/firebase';
+
+function mapAuthErrorToTurkish(error: unknown, fallback: string): string {
+  const code =
+    error && typeof error === 'object' && 'code' in error
+      ? String((error as { code: unknown }).code)
+      : '';
+  switch (code) {
+    case 'auth/invalid-email':
+      return 'Geçerli bir e-posta adresi gir.';
+    case 'auth/user-disabled':
+      return 'Bu hesap devre dışı bırakılmış.';
+    case 'auth/user-not-found':
+    case 'auth/wrong-password':
+    case 'auth/invalid-credential':
+      return 'E-posta veya şifre hatalı.';
+    case 'auth/email-already-in-use':
+      return 'Bu e-posta adresi zaten kayıtlı. Giriş yapmayı dene.';
+    case 'auth/weak-password':
+      return 'Şifre en az 6 karakter olmalı.';
+    case 'auth/too-many-requests':
+      return 'Çok fazla deneme yapıldı. Biraz bekleyip tekrar dene.';
+    case 'auth/network-request-failed':
+      return 'Bağlantı hatası. İnternetini kontrol et.';
+    case 'auth/popup-blocked':
+      return 'Tarayıcı açılır pencereyi engelledi. İzin verip tekrar dene.';
+    case 'auth/operation-not-allowed':
+      return 'E-posta/Şifre girişi Firebase konsolunda henüz aktif değil.';
+    case 'auth/missing-password':
+      return 'Lütfen şifreni gir.';
+    default:
+      return fallback;
+  }
+}
+
+interface FirebaseContextValue {
+  user: User | null;
+  emailVerified: boolean;
+  authReady: boolean;
+  authBusy: boolean;
+  authError: string | null;
+  authSuccess: string | null;
+  clearAuthMessages: () => void;
+  signInWithGoogle: () => Promise<User | null>;
+  signInWithEmail: (email: string, password: string) => Promise<User | null>;
+  signUpWithEmail: (name: string, email: string, password: string) => Promise<User | null>;
+  sendPasswordReset: (email: string) => Promise<boolean>;
+  resendVerificationEmail: () => Promise<boolean>;
+  refreshEmailVerification: () => Promise<boolean>;
+  signOutFirebase: () => Promise<void>;
+}
+
+const FirebaseContext = createContext<FirebaseContextValue | null>(null);
+
+export function FirebaseProvider({ children }: { children: React.ReactNode }) {
+  const [user, setUser] = useState<User | null>(null);
+  const [emailVerified, setEmailVerified] = useState(false);
+  const [authReady, setAuthReady] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authSuccess, setAuthSuccess] = useState<string | null>(null);
+
+  useEffect(() => {
+    void testConnection();
+    const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
+      setUser(nextUser);
+      setEmailVerified(Boolean(nextUser?.emailVerified));
+      setAuthReady(true);
+    });
+    return unsubscribe;
+  }, []);
+
+  const clearAuthMessages = useCallback(() => {
+    setAuthError(null);
+    setAuthSuccess(null);
+  }, []);
+
+  const signInWithGoogle = useCallback(async (): Promise<User | null> => {
+    setAuthBusy(true);
+    setAuthError(null);
+    setAuthSuccess(null);
+    try {
+      const result = await signInWithPopup(auth, googleProvider);
+      setEmailVerified(Boolean(result.user.emailVerified));
+      return result.user;
+    } catch (error) {
+      const code =
+        error && typeof error === 'object' && 'code' in error
+          ? String((error as { code: unknown }).code)
+          : '';
+      if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
+        setAuthError(mapAuthErrorToTurkish(error, 'Google ile giriş yapılamadı. Lütfen tekrar dene.'));
+        console.error('Google Sign-In error:', error);
+      }
+      return null;
+    } finally {
+      setAuthBusy(false);
+    }
+  }, []);
+
+  const signInWithEmail = useCallback(
+    async (email: string, password: string): Promise<User | null> => {
+      setAuthBusy(true);
+      setAuthError(null);
+      setAuthSuccess(null);
+      try {
+        const result = await signInWithEmailAndPassword(auth, email.trim(), password);
+        setEmailVerified(Boolean(result.user.emailVerified));
+        if (!result.user.emailVerified) {
+          setAuthSuccess('Devam etmek için e-posta adresini doğrulaman gerekiyor.');
+        }
+        return result.user;
+      } catch (error) {
+        setAuthError(mapAuthErrorToTurkish(error, 'Giriş yapılamadı. Tekrar dene.'));
+        return null;
+      } finally {
+        setAuthBusy(false);
+      }
+    },
+    []
+  );
+
+  const signUpWithEmail = useCallback(
+    async (name: string, email: string, password: string): Promise<User | null> => {
+      setAuthBusy(true);
+      setAuthError(null);
+      setAuthSuccess(null);
+      try {
+        const result = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        const cleanName = name.trim().slice(0, 40);
+        if (cleanName) {
+          await updateProfile(result.user, { displayName: cleanName }).catch(() => {});
+        }
+        await sendEmailVerification(result.user).catch(() => {});
+        setEmailVerified(Boolean(result.user.emailVerified));
+        setAuthSuccess(
+          'Hesabın oluşturuldu! Doğrulama postasını e-posta kutunda (ve gereksiz klasöründe) kontrol et.'
+        );
+        return result.user;
+      } catch (error) {
+        setAuthError(mapAuthErrorToTurkish(error, 'Kayıt oluşturulamadı. Tekrar dene.'));
+        return null;
+      } finally {
+        setAuthBusy(false);
+      }
+    },
+    []
+  );
+
+  const sendPasswordReset = useCallback(async (email: string): Promise<boolean> => {
+    setAuthBusy(true);
+    setAuthError(null);
+    setAuthSuccess(null);
+    try {
+      await sendPasswordResetEmail(auth, email.trim());
+      setAuthSuccess(
+        'Şifre sıfırlama bağlantısı gönderildi. Gelen kutunu ve gereksiz (spam) klasörünü kontrol et.'
+      );
+      return true;
+    } catch (error) {
+      setAuthError(mapAuthErrorToTurkish(error, 'Sıfırlama postası gönderilemedi. Tekrar dene.'));
+      return false;
+    } finally {
+      setAuthBusy(false);
+    }
+  }, []);
+
+  const resendVerificationEmail = useCallback(async (): Promise<boolean> => {
+    const current = auth.currentUser;
+    if (!current) return false;
+    setAuthBusy(true);
+    setAuthError(null);
+    setAuthSuccess(null);
+    try {
+      await sendEmailVerification(current);
+      setAuthSuccess('Doğrulama postası tekrar gönderildi.');
+      return true;
+    } catch (error) {
+      setAuthError(mapAuthErrorToTurkish(error, 'Doğrulama postası gönderilemedi.'));
+      return false;
+    } finally {
+      setAuthBusy(false);
+    }
+  }, []);
+
+  const refreshEmailVerification = useCallback(async (): Promise<boolean> => {
+    const current = auth.currentUser;
+    if (!current) return false;
+    setAuthBusy(true);
+    setAuthError(null);
+    setAuthSuccess(null);
+    try {
+      await current.reload();
+      if (current.emailVerified) {
+        await current.getIdToken(true);
+        setUser(current);
+        setEmailVerified(true);
+        return true;
+      }
+      setAuthError('E-posta adresin henüz doğrulanmamış görünüyor. Bağlantıya tıkladıktan sonra tekrar dene.');
+      return false;
+    } catch (error) {
+      setAuthError(mapAuthErrorToTurkish(error, 'Doğrulama durumu kontrol edilemedi.'));
+      return false;
+    } finally {
+      setAuthBusy(false);
+    }
+  }, []);
+
+  const signOutFirebase = useCallback(async (): Promise<void> => {
+    setAuthBusy(true);
+    setAuthError(null);
+    setAuthSuccess(null);
+    try {
+      await signOut(auth);
+      setEmailVerified(false);
+    } finally {
+      setAuthBusy(false);
+    }
+  }, []);
+
+  return (
+    <FirebaseContext.Provider
+      value={{
+        user,
+        emailVerified,
+        authReady,
+        authBusy,
+        authError,
+        authSuccess,
+        clearAuthMessages,
+        signInWithGoogle,
+        signInWithEmail,
+        signUpWithEmail,
+        sendPasswordReset,
+        resendVerificationEmail,
+        refreshEmailVerification,
+        signOutFirebase,
+      }}
+    >
+      {children}
+    </FirebaseContext.Provider>
+  );
+}
+
+export function useFirebase(): FirebaseContextValue {
+  const ctx = useContext(FirebaseContext);
+  if (!ctx) {
+    throw new Error('useFirebase must be used inside FirebaseProvider');
+  }
+  return ctx;
+}

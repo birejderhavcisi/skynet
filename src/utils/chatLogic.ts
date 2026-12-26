@@ -1,0 +1,210 @@
+import type { PollOption } from '../types';
+
+export const STORY_TTL_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Computes the next poll options and per-user vote map when `voterUid` picks `optionIndex`.
+ * Clicking the same option again toggles the vote off cleanly.
+ */
+export function applyPollVote(
+  options: PollOption[],
+  existingVotes: Record<string, number> | undefined,
+  voterUid: string,
+  optionIndex: number
+): {
+  pollOptions: PollOption[];
+  pollVotes: Record<string, number>;
+  pollSelectedIndex: number | undefined;
+} {
+  const safeVotes: Record<string, number> = { ...(existingVotes ?? {}) };
+  const prevIdx =
+    typeof safeVotes[voterUid] === 'number' ? safeVotes[voterUid] : undefined;
+
+  if (optionIndex < 0 || optionIndex >= options.length) {
+    return {
+      pollOptions: options,
+      pollVotes: safeVotes,
+      pollSelectedIndex: prevIdx,
+    };
+  }
+
+  let nextSelected: number | undefined;
+  const nextOptions = options.map((opt) => ({ ...opt }));
+
+  if (prevIdx === optionIndex) {
+    delete safeVotes[voterUid];
+    nextOptions[optionIndex].votes = Math.max(0, nextOptions[optionIndex].votes - 1);
+    nextSelected = undefined;
+  } else {
+    if (prevIdx !== undefined && prevIdx >= 0 && prevIdx < nextOptions.length) {
+      nextOptions[prevIdx].votes = Math.max(0, nextOptions[prevIdx].votes - 1);
+    }
+    nextOptions[optionIndex].votes = Math.max(0, nextOptions[optionIndex].votes) + 1;
+    safeVotes[voterUid] = optionIndex;
+    nextSelected = optionIndex;
+  }
+
+  return {
+    pollOptions: nextOptions,
+    pollVotes: safeVotes,
+    pollSelectedIndex: nextSelected,
+  };
+}
+
+/**
+ * Toggles an emoji reaction for `actorUid` using an authoritative per-user map
+ * so reactions survive reloads without double-counting.
+ */
+export function toggleUserReaction(
+  existingReactionUsers: Record<string, string[]> | undefined,
+  actorUid: string,
+  emoji: string
+): {
+  reactions: Record<string, number>;
+  reactionUsers: Record<string, string[]>;
+  myReactions: string[];
+} {
+  const nextUsers: Record<string, string[]> = {};
+  if (existingReactionUsers) {
+    for (const [key, list] of Object.entries(existingReactionUsers)) {
+      if (Array.isArray(list)) {
+        const cleaned = Array.from(new Set(list.filter((x) => typeof x === 'string' && x)));
+        if (cleaned.length > 0) nextUsers[key] = cleaned;
+      }
+    }
+  }
+
+  const currentList = nextUsers[emoji] ?? [];
+  if (currentList.includes(actorUid)) {
+    const filtered = currentList.filter((u) => u !== actorUid);
+    if (filtered.length > 0) nextUsers[emoji] = filtered;
+    else delete nextUsers[emoji];
+  } else {
+    nextUsers[emoji] = [...currentList, actorUid];
+  }
+
+  const reactions: Record<string, number> = {};
+  const myReactions: string[] = [];
+  for (const [key, list] of Object.entries(nextUsers)) {
+    reactions[key] = list.length;
+    if (list.includes(actorUid)) myReactions.push(key);
+  }
+
+  return { reactions, reactionUsers: nextUsers, myReactions };
+}
+
+/**
+ * Derives `myReactions` from stored `reactionUsers` map for a viewer UID.
+ */
+export function getMyReactionsFromMap(
+  reactionUsers: Record<string, string[]> | undefined,
+  myUid: string
+): string[] {
+  if (!reactionUsers || !myUid) return [];
+  const mine: string[] = [];
+  for (const [emoji, list] of Object.entries(reactionUsers)) {
+    if (Array.isArray(list) && list.includes(myUid)) {
+      mine.push(emoji);
+    }
+  }
+  return mine;
+}
+
+/**
+ * Checks whether a story timestamp is still within the 24-hour live window.
+ */
+export function isStoryActive(createdAtMs: number, nowMs = Date.now()): boolean {
+  if (!createdAtMs || !Number.isFinite(createdAtMs)) return true;
+  return nowMs - createdAtMs <= STORY_TTL_MS;
+}
+
+/**
+ * Checks whether a peer is blocked by either UID or normalized @handle.
+ */
+export function isPeerBlocked(
+  blockedList: string[],
+  peerUid?: string,
+  peerHandle?: string
+): boolean {
+  if (!blockedList || blockedList.length === 0) return false;
+  const normalizedHandle = peerHandle
+    ? peerHandle.split('·')[0].trim().toLowerCase()
+    : '';
+  return blockedList.some((entry) => {
+    const val = entry.trim();
+    if (!val) return false;
+    if (peerUid && val === peerUid) return true;
+    if (normalizedHandle && val.toLowerCase() === normalizedHandle) return true;
+    return false;
+  });
+}
+
+/**
+ * Generates a short readable uppercase room invite code.
+ */
+export function generateInviteCode(seed = Math.random()): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  let state = Math.abs(seed * 1000000) || Date.now();
+  for (let i = 0; i < 6; i++) {
+    state = (state * 1664525 + 1013904223) % 4294967296;
+    out += chars[Math.floor((state / 4294967296) * chars.length)];
+  }
+  return out;
+}
+
+/**
+ * Validates room join code for private rooms. Public rooms allow joining by tag or empty/matching code.
+ */
+export function validateRoomJoinCode(
+  privacy: 'public' | 'private',
+  expectedInviteCode: string | undefined,
+  roomTag: string,
+  enteredCode: string
+): boolean {
+  const cleaned = enteredCode.trim();
+  if (!cleaned) return false;
+  if (privacy === 'public') {
+    return (
+      cleaned.toLowerCase() === roomTag.trim().toLowerCase() ||
+      (Boolean(expectedInviteCode) && cleaned.toUpperCase() === expectedInviteCode!.trim().toUpperCase())
+    );
+  }
+  if (!expectedInviteCode) return false;
+  return cleaned.toUpperCase() === expectedInviteCode.trim().toUpperCase();
+}
+
+/**
+ * Builds an OpenStreetMap URL for a shared location message.
+ */
+export function buildLocationMapUrl(
+  locationTitle?: string,
+  locationSubtitle?: string
+): string {
+  const combined = `${locationSubtitle || ''} ${locationTitle || ''}`.trim();
+  const coordMatch = combined.match(/(-?\d{1,3}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/);
+  if (coordMatch) {
+    const lat = coordMatch[1];
+    const lng = coordMatch[2];
+    return `https://www.openstreetmap.org/?mlat=${encodeURIComponent(lat)}&mlon=${encodeURIComponent(lng)}#map=16/${encodeURIComponent(lat)}/${encodeURIComponent(lng)}`;
+  }
+  const query = encodeURIComponent(locationTitle || locationSubtitle || 'İstanbul');
+  return `https://www.openstreetmap.org/search?query=${query}`;
+}
+
+/**
+ * Computes whether a DM thread's latest message sent by me has been read by the peer.
+ */
+export function computeDmReadStatus(params: {
+  myUid: string;
+  peerUid: string;
+  lastSenderId?: string;
+  lastMessageAtMs: number;
+  peerLastReadMs: number;
+  readReceiptsEnabled: boolean;
+}): 'sent' | 'read' {
+  if (!params.readReceiptsEnabled) return 'sent';
+  if (!params.lastSenderId || params.lastSenderId !== params.myUid) return 'sent';
+  if (!params.lastMessageAtMs || !params.peerLastReadMs) return 'sent';
+  return params.peerLastReadMs >= params.lastMessageAtMs ? 'read' : 'sent';
+}

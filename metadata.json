@@ -1,0 +1,6 @@
+{
+  "name": "SkyNet",
+  "description": "Odalarına ve sohbetlerine anında bağlan. Neon Noir tasarımlı anlık oda sohbeti, direkt mesajlaşma, hikaye ve sesli/görüntülü arama uygulaması.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

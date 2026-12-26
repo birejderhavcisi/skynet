@@ -1,0 +1,530 @@
+<!DOCTYPE html><html lang="tr" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kişi Profili — Mobile</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="bce63027fd59dd6e===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#FF0066',
+        'primary-hover': '#D90057',
+        'on-primary': '#1A1A1A',
+        'background': '#020305',
+        'on-background': '#FFFFFF',
+        'surface': '#020305',
+        'surface-elevated': '#0B0D10',
+        'surface-container': '#12141A',
+        'surface-container-high': '#1B1E26',
+        'on-surface': '#FFFFFF',
+        'on-surface-variant': '#B3B5B8',
+        'outline': '#6B7280',
+        'outline-variant': '#1F2229',
+        'outgoing-bubble': '#1B1E26',
+        'on-outgoing-bubble': '#FFFFFF',
+        'incoming-bubble': '#12141A',
+        'on-incoming-bubble': '#F3F4F6',
+        'highlight-yellow': '#FFDA07',
+        'on-highlight-yellow': '#020305',
+        'status-connected': '#22C55E',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '16px',
+        'md': '24px',
+        'lg': '28px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '20px',
+        'panel-pad': '24px',
+      },
+      fontFamily: {
+        'headline': ['"Poppins"', 'sans-serif'],
+        'body': ['"Poppins"', 'sans-serif'],
+        'label': ['"Poppins"', 'sans-serif'],
+      },
+      fontSize: {
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-md': ['16px', { lineHeight: '22px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'message-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'message-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'message-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    html { scroll-behavior: smooth; background-color: #020305; }
+    a, button { -webkit-tap-highlight-color: transparent; }
+    @keyframes skynetPageIn {
+      from { opacity: 0.9; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes skynetLoaderOut {
+      0%, 80% { opacity: 1; visibility: visible; transform: scale(1); }
+      100% { opacity: 0; visibility: hidden; transform: scale(1.04); }
+    }
+    #skynet-page-loader { display: none; }
+    #skynet-page-loader.is-active {
+      display: flex;
+      animation: skynetLoaderOut 1800ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    body > div:first-of-type {
+      animation: skynetPageIn 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+  </style>
+</head>
+<body class="bg-background text-on-surface font-body antialiased selection:bg-primary selection:text-on-primary">
+
+  <aside id="skynet-page-loader" aria-hidden="true" class="fixed inset-0 z-[100] bg-background items-center justify-center pointer-events-none">
+    <div class="relative flex items-center justify-center w-20 h-20">
+      <span class="absolute inset-0 rounded-full border-2 border-primary/20 border-t-primary animate-spin"></span>
+      <span class="absolute inset-2 rounded-full bg-primary/10 blur-md"></span>
+      <img src="https://lh3.googleusercontent.com/aida/ALJJyrDIXyEO2YU1mw-ch2xcEnCOKcEvGhIxxUrPpFv22jtmCSOF8OWTMc_4jyZD1Vjhv7sGORB33k1uUBwP5Iyy8clSj0mt7uyY1Xb-R6qyoIJpejWYlKXtqxALRKTnlU-eDSTdGNcSRk_8YHkGBnF_LTKZwFcEZCmoW43lL5dSNt2RKasYoBOs44OKgeqjMX1comzb5cKYIxCoMkbN0ZoI7CCZtbFbSaVhZzoiwGCRgkBFI8o9jcDKnEe-Cd-EIf0" alt class="relative w-10 h-10 object-contain" data-stitch-original-src="8a86c7ac10cfe989===../../images/skynet_logo_minimal.png">
+    </div>
+  </aside>
+  <script>
+    (function () {
+      var loader = document.getElementById('skynet-page-loader');
+      var cameFromNav = false;
+      try {
+        if (window.name === 'skynet_nav') { cameFromNav = true; window.name = ''; }
+        if (sessionStorage.getItem('skynet_nav') === '1') { cameFromNav = true; sessionStorage.removeItem('skynet_nav'); }
+      } catch (_) {}
+      if (cameFromNav && loader) { loader.classList.add('is-active'); }
+      document.addEventListener('click', function (e) {
+        var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+        if (a && a.getAttribute('href') && a.getAttribute('href').charAt(0) !== '#') {
+          try { window.name = 'skynet_nav'; sessionStorage.setItem('skynet_nav', '1'); } catch (_) {}
+          if (loader) { loader.classList.remove('is-active'); void loader.offsetWidth; loader.classList.add('is-active'); }
+        }
+      }, true);
+    })();
+  </script>
+
+  <div class="min-h-screen w-full flex flex-col bg-background pb-10">
+
+    <!-- iOS-style Status Bar -->
+    <div class="flex items-center justify-between px-panel-pad pt-gutter-md pb-gutter-sm bg-surface-elevated">
+      <span class="font-label text-label-md text-on-surface tabular-nums">9:41</span>
+      <div class="flex items-center gap-gutter-xs text-on-surface">
+        <span class="material-symbols-outlined text-body-sm" aria-hidden="true">signal_cellular_alt</span>
+        <span class="material-symbols-outlined text-body-sm" aria-hidden="true">wifi</span>
+        <span class="material-symbols-outlined text-body-sm" aria-hidden="true">battery_full</span>
+      </div>
+    </div>
+
+    <!-- Header -->
+    <header class="sticky top-0 z-10 flex items-center justify-between px-panel-pad py-gutter-md bg-surface-elevated border-b border-outline-variant">
+      <a href="ActiveChatThread.html" aria-label="Sohbete dön" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface-container border border-outline-variant text-on-surface hover:border-primary transition-colors">
+        <span class="material-symbols-outlined text-body-md" aria-hidden="true">arrow_back</span>
+      </a>
+      <h1 class="font-headline text-headline-md text-on-surface">Kişi Bilgisi</h1>
+      <button id="contact-mute-btn" type="button" aria-label="Bildirimleri sessize al" aria-pressed="false" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface-container border border-outline-variant text-on-surface-variant hover:text-on-surface hover:border-primary transition-colors">
+        <span class="material-symbols-outlined text-body-md" aria-hidden="true">notifications</span>
+      </button>
+    </header>
+
+    <main class="flex-1 px-panel-pad py-gutter-lg flex flex-col gap-gutter-xl">
+
+      <!-- Identity Hero -->
+      <section class="flex flex-col items-center text-center gap-gutter-sm">
+        <div class="relative p-1 rounded-full bg-gradient-to-tr from-[#7A0033] via-primary to-[#FF66A3]">
+          <img id="cp-avatar" src="https://lh3.googleusercontent.com/aida/ALJJyrAa1zwy00mSr-V6EpxzKzcyf0tib-AYjeLf3G5V4lsnFLWUHU4FC_PZy6FzUM_csdJAxZXyJAT-pS_z-O8cF4_-Zo40E8e0VJBWCCOhAx8x9z8dWyKRmGG-RPBPrXRQ6JtFrE8x6nPh5Chues6PDag7LTIQ4Kl60M92znVxjTtPgT_cGsbJ8eQ1WWde6vhqHJ_3W_KA03OjgcyQ3DXWBsy0e85SvEcyXtY7lJLXrwL5ULdO73ar" alt="Kelly Toy" class="w-24 h-24 rounded-full object-cover border-2 border-background" data-stitch-original-src="d106166645a84a27===../../images/avatar_kelly.jpg">
+          <span class="absolute bottom-1 right-1 w-4 h-4 rounded-full bg-status-connected border-2 border-background"></span>
+        </div>
+        <div>
+          <h2 id="cp-name" class="font-headline text-headline-lg text-on-surface">Kelly Toy</h2>
+          <p id="cp-handle" class="font-body text-body-sm text-on-surface-variant">@kellytoy · Çevrimiçi</p>
+        </div>
+        <p id="cp-bio" class="font-body text-body-sm text-on-surface-variant max-w-[280px]">Fotoğraf, kahve ve gece sohbetleri. İstanbul.</p>
+
+        <!-- Quick Actions -->
+        <div class="w-full grid grid-cols-3 gap-gutter-sm pt-gutter-xs">
+          <a href="VoiceVideoCall.html?mode=audio" class="flex flex-col items-center gap-1 py-3 rounded-md bg-surface-container border border-outline-variant hover:border-primary/60 active:scale-95 transition-all">
+            <span class="material-symbols-outlined text-[20px] text-primary" aria-hidden="true">call</span>
+            <span class="font-label text-label-sm text-on-surface">Sesli Ara</span>
+          </a>
+          <a href="VoiceVideoCall.html?mode=video" class="flex flex-col items-center gap-1 py-3 rounded-md bg-surface-container border border-outline-variant hover:border-primary/60 active:scale-95 transition-all">
+            <span class="material-symbols-outlined text-[20px] text-primary" aria-hidden="true">videocam</span>
+            <span class="font-label text-label-sm text-on-surface">Görüntülü</span>
+          </a>
+          <a href="ActiveChatThread.html" class="flex flex-col items-center gap-1 py-3 rounded-md bg-surface-container border border-outline-variant hover:border-primary/60 active:scale-95 transition-all">
+            <span class="material-symbols-outlined text-[20px] text-highlight-yellow" aria-hidden="true">chat</span>
+            <span class="font-label text-label-sm text-on-surface">Mesaj At</span>
+          </a>
+        </div>
+      </section>
+
+      <!-- Shared Media & Files Tabs -->
+      <section class="flex flex-col gap-gutter-md">
+        <div role="tablist" aria-label="Paylaşılan içerikler" class="grid grid-cols-3 p-1 rounded-full bg-surface-container border border-outline-variant">
+          <button type="button" data-tab="media" role="tab" aria-selected="true" class="cp-tab py-2 rounded-full bg-surface-container-high text-on-surface font-label text-label-sm border border-primary/50 transition-all">Medya (4)</button>
+          <button type="button" data-tab="docs" role="tab" aria-selected="false" class="cp-tab py-2 rounded-full text-on-surface-variant font-label text-label-sm border border-transparent transition-all">Belgeler (2)</button>
+          <button type="button" data-tab="rooms" role="tab" aria-selected="false" class="cp-tab py-2 rounded-full text-on-surface-variant font-label text-label-sm border border-transparent transition-all">Odalar (2)</button>
+        </div>
+
+        <!-- Media Grid -->
+        <div id="cp-panel-media" class="grid grid-cols-2 gap-gutter-sm">
+          <button type="button" data-media-index="0" aria-label="Paylaşılan fotoğraf 1 önizle" class="cp-media-item group relative overflow-hidden rounded-md border border-outline-variant hover:border-primary/70 active:scale-[0.98] transition-all text-left">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrAIgEfpB1lNp-2oCv4hXAJXmB8v80s4fmZ_i28TmPubeDibcilrMRMBpbBCa3-WrbQOnYECNMjwFrNvb5NVihfl90NxPFDNmkcIUVpSmzFdwVIuKaVYd6TLJaFnjqfujzJuWmwqI2M4BL8_J824a8bhDeThIHmNjQf_rKJ5mZHHyVTdW_f177fYPiv2Mn2uvdeAE-nAkiBBjJlpS2VPPd28R1CkoFc1XvjNU-AC8OytCVgtLfMqaINA_gI" alt="Paylaşılan fotoğraf 1" class="w-full h-36 object-cover group-hover:scale-105 transition-transform duration-300" data-stitch-original-src="ee344b49b01d9e72===../../images/chat_photo_kelly.jpg">
+            <span class="absolute bottom-2 right-2 w-7 h-7 rounded-full bg-background/70 backdrop-blur-sm border border-outline-variant flex items-center justify-center text-on-surface opacity-90 group-hover:opacity-100">
+              <span class="material-symbols-outlined text-[15px]" aria-hidden="true">zoom_in</span>
+            </span>
+          </button>
+          <button type="button" data-media-index="1" aria-label="Paylaşılan fotoğraf 2 önizle" class="cp-media-item group relative overflow-hidden rounded-md border border-outline-variant hover:border-primary/70 active:scale-[0.98] transition-all text-left">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrD03V_C4jGwEBQn7l8Vv5dgAajYyYX7zuEO0D5Zqpoe-OaefS6_vSwOmNR5Us2hJFqd3bVxgvSDM3cT3sAdQFmpB5HO3PHjJfzsbbwENSwWqOa7FlPUCXnwssIySJNdN8dUTnE9OKuEO05QTbNn5SUE4qMqi8d0t6AMizfpRM0pebA99Q3hQ28uvOflCVnFa2Y8BulzqbVn0kMXM-__cAaPqblVxRB6CCL_u-37ai8v1NI04vNycdXXnzWE" alt="Paylaşılan fotoğraf 2" class="w-full h-36 object-cover group-hover:scale-105 transition-transform duration-300" data-stitch-original-src="5f7da6cb141e1d72===../../images/join_hero_magenta.jpg">
+            <span class="absolute bottom-2 right-2 w-7 h-7 rounded-full bg-background/70 backdrop-blur-sm border border-outline-variant flex items-center justify-center text-on-surface opacity-90 group-hover:opacity-100">
+              <span class="material-symbols-outlined text-[15px]" aria-hidden="true">zoom_in</span>
+            </span>
+          </button>
+          <button type="button" data-media-index="2" aria-label="Paylaşılan fotoğraf 3 önizle" class="cp-media-item group relative overflow-hidden rounded-md border border-outline-variant hover:border-primary/70 active:scale-[0.98] transition-all text-left">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrDwWvjkvSf8El3ADdN7XBnbtuIT4OPv-S-1dJwk6QSsLMJSulVFp7w2tLQtBwjvaLN46i_ur-3SHueihRAMXn4gE45ei8xs2wh6ehcB-pUO1Hp9stjjfrDaiI05tV6DEpzlIOAhieKtQ-YS7wnjKSMnvRJiULZ3N1woIQEZPcyIqsALRPWSBYu90hpI4CcFjgVMjvzqp-6XRejiPw7UIJlxdbOBuATm-fGamiDwck0rVjhp6uWKGw" alt="Paylaşılan fotoğraf 3" class="w-full h-36 object-cover group-hover:scale-105 transition-transform duration-300" data-stitch-original-src="7a1754e31695f26f===../../images/story_natalia.jpg">
+            <span class="absolute bottom-2 right-2 w-7 h-7 rounded-full bg-background/70 backdrop-blur-sm border border-outline-variant flex items-center justify-center text-on-surface opacity-90 group-hover:opacity-100">
+              <span class="material-symbols-outlined text-[15px]" aria-hidden="true">zoom_in</span>
+            </span>
+          </button>
+          <button type="button" data-media-index="3" aria-label="Paylaşılan fotoğraf 4 önizle" class="cp-media-item group relative overflow-hidden rounded-md border border-outline-variant hover:border-primary/70 active:scale-[0.98] transition-all text-left">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrB8Ll-N9LaeP8mbP7rkjMn4ZTbCdOm7UM1c36BS1sHeLjzLpptIVAgQ3-HWVsZAk1pnC0grkYaTXvFOVOI1h7Z2hBuPRlKRkEH13YKqFlnHGtTo9RByjYw2DeQy34rL5CDCHyIyIz8LqLd5yPbxPl_MjII1_4nEaAdDqGaUidXOcgFwoZW6Vry_pVSyGXQ__-WVhh0Z8kyQKNro0ZJqfr1yjep-pUNoc4WTw-JDI2G9Tj2t-g" alt="Paylaşılan fotoğraf 4" class="w-full h-36 object-cover group-hover:scale-105 transition-transform duration-300" data-stitch-original-src="8c05e0166392104c===../../images/story_sofia.jpg">
+            <span class="absolute bottom-2 right-2 w-7 h-7 rounded-full bg-background/70 backdrop-blur-sm border border-outline-variant flex items-center justify-center text-on-surface opacity-90 group-hover:opacity-100">
+              <span class="material-symbols-outlined text-[15px]" aria-hidden="true">zoom_in</span>
+            </span>
+          </button>
+        </div>
+
+        <!-- Docs List -->
+        <div id="cp-panel-docs" class="hidden flex-col gap-gutter-xs">
+          <div class="flex items-center justify-between p-gutter-md rounded-md bg-surface-container border border-outline-variant">
+            <div class="flex items-center gap-gutter-sm min-w-0">
+              <span class="w-9 h-9 rounded-sm bg-primary/15 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">description</span></span>
+              <div class="min-w-0"><p class="font-label text-label-md text-on-surface truncate">istanbul-rota-2026.pdf</p><span class="font-body text-label-sm text-on-surface-variant">1.4 MB · Bugün</span></div>
+            </div>
+            <span class="material-symbols-outlined text-[18px] text-on-surface-variant">download</span>
+          </div>
+          <div class="flex items-center justify-between p-gutter-md rounded-md bg-surface-container border border-outline-variant">
+            <div class="flex items-center gap-gutter-sm min-w-0">
+              <span class="w-9 h-9 rounded-sm bg-primary/15 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">description</span></span>
+              <div class="min-w-0"><p class="font-label text-label-md text-on-surface truncate">playlist-gece.txt</p><span class="font-body text-label-sm text-on-surface-variant">18 KB · Dün</span></div>
+            </div>
+            <span class="material-symbols-outlined text-[18px] text-on-surface-variant">download</span>
+          </div>
+        </div>
+
+        <!-- Common Rooms -->
+        <div id="cp-panel-rooms" class="hidden flex-col gap-gutter-xs">
+          <a href="RoomChatThread.html" class="flex items-center justify-between p-gutter-md rounded-md bg-surface-container border border-outline-variant hover:border-primary/60 transition-colors">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="w-9 h-9 rounded-full bg-surface-container-high flex items-center justify-center font-headline text-highlight-yellow">#</span>
+              <div><p class="font-label text-label-md text-on-surface">#genel</p><span class="font-body text-label-sm text-on-surface-variant">24 kişi aktif</span></div>
+            </div>
+            <span class="material-symbols-outlined text-[18px] text-on-surface-variant">chevron_right</span>
+          </a>
+          <a href="AllRooms.html" class="flex items-center justify-between p-gutter-md rounded-md bg-surface-container border border-outline-variant hover:border-primary/60 transition-colors">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="w-9 h-9 rounded-full bg-surface-container-high flex items-center justify-center font-headline text-primary">#</span>
+              <div><p class="font-label text-label-md text-on-surface">#müzik</p><span class="font-body text-label-sm text-on-surface-variant">12 kişi aktif</span></div>
+            </div>
+            <span class="material-symbols-outlined text-[18px] text-on-surface-variant">chevron_right</span>
+          </a>
+        </div>
+      </section>
+
+      <!-- Block Action -->
+      <section class="pt-gutter-xs">
+        <button id="contact-block-btn" type="button" class="w-full inline-flex items-center justify-center gap-gutter-sm py-3 px-4 rounded-full bg-surface-container border border-outline-variant text-primary hover:border-primary active:scale-[0.98] transition-all font-label text-label-md">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">block</span>
+          <span id="contact-block-label">Kelly Toy Kişisini Engelle</span>
+        </button>
+      </section>
+    </main>
+  </div>
+
+  <!-- Media Lightbox Modal -->
+  <div id="cp-media-modal" class="fixed inset-0 z-50 hidden flex-col justify-between bg-background/95 backdrop-blur-md p-panel-pad" role="dialog" aria-modal="true" aria-labelledby="cp-media-caption">
+    <div class="flex items-center justify-between">
+      <div>
+        <p id="cp-media-caption" class="font-label text-label-md text-on-surface">Kelly Toy · 1 / 4</p>
+        <span id="cp-media-date" class="font-body text-label-sm text-on-surface-variant">Bugün, 21:14</span>
+      </div>
+      <button id="cp-media-close" type="button" aria-label="Kapat" class="w-10 h-10 rounded-full bg-surface-container border border-outline-variant text-on-surface flex items-center justify-center active:scale-95 transition-all">
+        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+      </button>
+    </div>
+
+    <div class="relative flex-1 flex items-center justify-center my-gutter-md">
+      <button id="cp-media-prev" type="button" aria-label="Önceki fotoğraf" class="absolute left-1 z-10 w-9 h-9 rounded-full bg-surface-container/85 border border-outline-variant text-on-surface flex items-center justify-center hover:border-primary active:scale-95 transition-all">
+        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">chevron_left</span>
+      </button>
+      <img id="cp-media-img" src="https://lh3.googleusercontent.com/aida/ALJJyrAIgEfpB1lNp-2oCv4hXAJXmB8v80s4fmZ_i28TmPubeDibcilrMRMBpbBCa3-WrbQOnYECNMjwFrNvb5NVihfl90NxPFDNmkcIUVpSmzFdwVIuKaVYd6TLJaFnjqfujzJuWmwqI2M4BL8_J824a8bhDeThIHmNjQf_rKJ5mZHHyVTdW_f177fYPiv2Mn2uvdeAE-nAkiBBjJlpS2VPPd28R1CkoFc1XvjNU-AC8OytCVgtLfMqaINA_gI" alt="Seçili medya" class="max-h-[60vh] w-full object-contain rounded-md border border-outline-variant bg-surface-elevated" data-stitch-original-src="ee344b49b01d9e72===../../images/chat_photo_kelly.jpg">
+      <button id="cp-media-next" type="button" aria-label="Sonraki fotoğraf" class="absolute right-1 z-10 w-9 h-9 rounded-full bg-surface-container/85 border border-outline-variant text-on-surface flex items-center justify-center hover:border-primary active:scale-95 transition-all">
+        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">chevron_right</span>
+      </button>
+    </div>
+
+    <div class="flex items-center justify-between gap-gutter-sm">
+      <button id="cp-media-like" type="button" aria-pressed="false" class="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-full bg-surface-container border border-outline-variant text-on-surface font-label text-label-sm hover:border-primary active:scale-95 transition-all">
+        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">favorite</span>
+        <span>Beğen</span>
+      </button>
+      <button id="cp-media-save" type="button" class="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-full bg-primary hover:bg-primary-hover text-white font-label text-label-sm active:scale-95 transition-all">
+        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">download</span>
+        <span>Kaydet</span>
+      </button>
+    </div>
+  </div>
+
+  <div id="cp-toast" role="status" aria-live="polite" class="fixed bottom-8 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-surface-container border border-primary/50 font-label text-label-sm text-on-surface shadow-lg opacity-0 transition-opacity duration-200 pointer-events-none">Güncellendi ✓</div>
+
+  <script data-stitch-original-script="ee344b49b01d9e72===../../images/chat_photo_kelly.jpg|||5f7da6cb141e1d72===../../images/join_hero_magenta.jpg|||7a1754e31695f26f===../../images/story_natalia.jpg|||8c05e0166392104c===../../images/story_sofia.jpg|||11e37dc3ba3df0d5===../../images/avatar_natalia.jpg|||dfa05e6437eac4cb===../../images/avatar_oliver.jpg|||d106166645a84a27===../../images/avatar_kelly.jpg|||7d9c21f0fa0ed58d===../../images/avatar_arnova.jpg|||40aa1359a51fabe9===../../images/avatar_sofia.jpg">
+    (function () {
+      const tabs = document.querySelectorAll('.cp-tab');
+      const panels = {
+        media: document.getElementById('cp-panel-media'),
+        docs: document.getElementById('cp-panel-docs'),
+        rooms: document.getElementById('cp-panel-rooms')
+      };
+      const toast = document.getElementById('cp-toast');
+      let toastTimer = null;
+      function showToast(msg) {
+        if (!toast) return;
+        toast.textContent = msg;
+        toast.classList.remove('opacity-0');
+        toast.classList.add('opacity-100');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+          toast.classList.remove('opacity-100');
+          toast.classList.add('opacity-0');
+        }, 1800);
+      }
+
+      tabs.forEach(function (tab) {
+        tab.addEventListener('click', function () {
+          const target = tab.getAttribute('data-tab');
+          tabs.forEach(function (t) {
+            const active = t === tab;
+            t.setAttribute('aria-selected', String(active));
+            t.classList.toggle('bg-surface-container-high', active);
+            t.classList.toggle('text-on-surface', active);
+            t.classList.toggle('border-primary/50', active);
+            t.classList.toggle('text-on-surface-variant', !active);
+            t.classList.toggle('border-transparent', !active);
+          });
+          Object.keys(panels).forEach(function (k) {
+            if (!panels[k]) return;
+            const show = k === target;
+            panels[k].classList.toggle('hidden', !show);
+            if (k !== 'media') panels[k].classList.toggle('flex', show);
+          });
+        });
+      });
+
+      const muteBtn = document.getElementById('contact-mute-btn');
+      if (muteBtn) {
+        muteBtn.addEventListener('click', function () {
+          const muted = muteBtn.getAttribute('aria-pressed') === 'true';
+          const next = !muted;
+          muteBtn.setAttribute('aria-pressed', String(next));
+          const icon = muteBtn.querySelector('.material-symbols-outlined');
+          if (icon) icon.textContent = next ? 'notifications_off' : 'notifications';
+          muteBtn.classList.toggle('text-primary', next);
+          muteBtn.classList.toggle('border-primary', next);
+          showToast(next ? 'Bildirimler sessize alındı' : 'Bildirimler açıldı');
+        });
+      }
+
+      const blockBtn = document.getElementById('contact-block-btn');
+      const blockLabel = document.getElementById('contact-block-label');
+      let blocked = false;
+      if (blockBtn) {
+        blockBtn.addEventListener('click', function () {
+          blocked = !blocked;
+          if (blockLabel) blockLabel.textContent = blocked ? 'Engeli Kaldır' : 'Kelly Toy Kişisini Engelle';
+          blockBtn.classList.toggle('bg-primary', blocked);
+          blockBtn.classList.toggle('text-white', blocked);
+          showToast(blocked ? 'Kelly Toy engellendi' : 'Engel kaldırıldı');
+        });
+      }
+
+      // Media Lightbox
+      const mediaItems = [
+        { src: 'https://lh3.googleusercontent.com/aida/ALJJyrAIgEfpB1lNp-2oCv4hXAJXmB8v80s4fmZ_i28TmPubeDibcilrMRMBpbBCa3-WrbQOnYECNMjwFrNvb5NVihfl90NxPFDNmkcIUVpSmzFdwVIuKaVYd6TLJaFnjqfujzJuWmwqI2M4BL8_J824a8bhDeThIHmNjQf_rKJ5mZHHyVTdW_f177fYPiv2Mn2uvdeAE-nAkiBBjJlpS2VPPd28R1CkoFc1XvjNU-AC8OytCVgtLfMqaINA_gI', alt: 'Paylaşılan fotoğraf 1', date: 'Bugün, 21:14', liked: false },
+        { src: 'https://lh3.googleusercontent.com/aida/ALJJyrD03V_C4jGwEBQn7l8Vv5dgAajYyYX7zuEO0D5Zqpoe-OaefS6_vSwOmNR5Us2hJFqd3bVxgvSDM3cT3sAdQFmpB5HO3PHjJfzsbbwENSwWqOa7FlPUCXnwssIySJNdN8dUTnE9OKuEO05QTbNn5SUE4qMqi8d0t6AMizfpRM0pebA99Q3hQ28uvOflCVnFa2Y8BulzqbVn0kMXM-__cAaPqblVxRB6CCL_u-37ai8v1NI04vNycdXXnzWE', alt: 'Paylaşılan fotoğraf 2', date: 'Dün, 23:40', liked: false },
+        { src: 'https://lh3.googleusercontent.com/aida/ALJJyrDwWvjkvSf8El3ADdN7XBnbtuIT4OPv-S-1dJwk6QSsLMJSulVFp7w2tLQtBwjvaLN46i_ur-3SHueihRAMXn4gE45ei8xs2wh6ehcB-pUO1Hp9stjjfrDaiI05tV6DEpzlIOAhieKtQ-YS7wnjKSMnvRJiULZ3N1woIQEZPcyIqsALRPWSBYu90hpI4CcFjgVMjvzqp-6XRejiPw7UIJlxdbOBuATm-fGamiDwck0rVjhp6uWKGw', alt: 'Paylaşılan fotoğraf 3', date: '22 Aralık, 18:05', liked: false },
+        { src: 'https://lh3.googleusercontent.com/aida/ALJJyrB8Ll-N9LaeP8mbP7rkjMn4ZTbCdOm7UM1c36BS1sHeLjzLpptIVAgQ3-HWVsZAk1pnC0grkYaTXvFOVOI1h7Z2hBuPRlKRkEH13YKqFlnHGtTo9RByjYw2DeQy34rL5CDCHyIyIz8LqLd5yPbxPl_MjII1_4nEaAdDqGaUidXOcgFwoZW6Vry_pVSyGXQ__-WVhh0Z8kyQKNro0ZJqfr1yjep-pUNoc4WTw-JDI2G9Tj2t-g', alt: 'Paylaşılan fotoğraf 4', date: '20 Aralık, 14:22', liked: false }
+      ];
+      const mediaModal = document.getElementById('cp-media-modal');
+      const mediaImg = document.getElementById('cp-media-img');
+      const mediaCaption = document.getElementById('cp-media-caption');
+      const mediaDate = document.getElementById('cp-media-date');
+      const mediaClose = document.getElementById('cp-media-close');
+      const mediaPrev = document.getElementById('cp-media-prev');
+      const mediaNext = document.getElementById('cp-media-next');
+      const mediaLike = document.getElementById('cp-media-like');
+      const mediaSave = document.getElementById('cp-media-save');
+      let activeMediaIdx = 0;
+
+      function renderMediaModal() {
+        const item = mediaItems[activeMediaIdx];
+        if (!item) return;
+        if (mediaImg) {
+          mediaImg.src = item.src;
+          mediaImg.alt = item.alt;
+        }
+        if (mediaCaption) mediaCaption.textContent = 'Kelly Toy · ' + (activeMediaIdx + 1) + ' / ' + mediaItems.length;
+        if (mediaDate) mediaDate.textContent = item.date;
+        if (mediaLike) {
+          mediaLike.setAttribute('aria-pressed', String(item.liked));
+          mediaLike.classList.toggle('border-primary', item.liked);
+          mediaLike.classList.toggle('text-primary', item.liked);
+          const lbl = mediaLike.querySelector('span:last-child');
+          if (lbl) lbl.textContent = item.liked ? 'Beğenildi' : 'Beğen';
+        }
+      }
+
+      function openMediaModal(idx) {
+        activeMediaIdx = idx;
+        renderMediaModal();
+        if (mediaModal) {
+          mediaModal.classList.remove('hidden');
+          mediaModal.classList.add('flex');
+        }
+      }
+
+      function closeMediaModal() {
+        if (!mediaModal) return;
+        mediaModal.classList.add('hidden');
+        mediaModal.classList.remove('flex');
+      }
+
+      document.querySelectorAll('.cp-media-item').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const idx = parseInt(btn.getAttribute('data-media-index') || '0', 10);
+          openMediaModal(idx);
+        });
+      });
+
+      if (mediaClose) mediaClose.addEventListener('click', closeMediaModal);
+      if (mediaPrev) {
+        mediaPrev.addEventListener('click', function () {
+          activeMediaIdx = (activeMediaIdx - 1 + mediaItems.length) % mediaItems.length;
+          renderMediaModal();
+        });
+      }
+      if (mediaNext) {
+        mediaNext.addEventListener('click', function () {
+          activeMediaIdx = (activeMediaIdx + 1) % mediaItems.length;
+          renderMediaModal();
+        });
+      }
+      if (mediaLike) {
+        mediaLike.addEventListener('click', function () {
+          mediaItems[activeMediaIdx].liked = !mediaItems[activeMediaIdx].liked;
+          renderMediaModal();
+          showToast(mediaItems[activeMediaIdx].liked ? 'Fotoğraf beğenildi ♥' : 'Beğeni kaldırıldı');
+        });
+      }
+      if (mediaSave) {
+        mediaSave.addEventListener('click', function () {
+          showToast('Cihaza kaydedildi ✓');
+        });
+      }
+      if (mediaModal) {
+        mediaModal.addEventListener('click', function (e) {
+          if (e.target === mediaModal) closeMediaModal();
+        });
+      }
+      document.addEventListener('keydown', function (e) {
+        if (!mediaModal || mediaModal.classList.contains('hidden')) return;
+        if (e.key === 'Escape') closeMediaModal();
+        if (e.key === 'ArrowLeft' && mediaPrev) mediaPrev.click();
+        if (e.key === 'ArrowRight' && mediaNext) mediaNext.click();
+      });
+
+      const DIRECTORY = {
+        natalia: {
+          name: 'Natalia',
+          handle: '@natalia · Çevrimiçi',
+          avatar: 'https://lh3.googleusercontent.com/aida/ALJJyrDrgOOUfRKq95WXeJdjIgRf6jQ5omX1MBZwLf9tUyoZS_9EgN24YTFRj1nBKtojSCga3VH0RJL4s23RJUwA-vub1OWJyaODIb-xoLofhu6HKTJHHaN11bwO_WwK0esGgzGSVYYjzQz31vSoxe5lKOWQevCQTsl3uJFoA0ZlB_S_le__Xb2hG-ja9qG3qjdITqzp1O0Zhv1nSe9b-p2_btUteevcItR1vM_cpDd2WEA2Km5bvLgkmFvl',
+          bio: 'Lo-Fi ritimler, gece yürüyüşleri ve #sohbet müdavimi.'
+        },
+        oliver: {
+          name: 'Oliver',
+          handle: '@oliver · Çevrimiçi',
+          avatar: 'https://lh3.googleusercontent.com/aida/ALJJyrCE2m8vm4-X2dWbGVRmoNMjCnitUBBA2xEx5CNlSWirs0EJed37-MFU_KekJflXAOMDbTa9l6i9CMoHlGoL4BblE8APM4E3ywGC7h0RSUP56WvnKH4DvRtXNWCw8KAUyt9Bvy9AtdSUxDqLOZyRvqguY9Dnv_rZLY-gd800tq1P3K_RQGpqWiGPqITfW_2Bw-CtufkjzB3-EFCPQK9N9Y2rhT8C3sIiYScJdHIcjPO3Mxc-xODxuA',
+          bio: 'Synthwave prodüktörü & #müzik odası moderatörü.'
+        },
+        kelly: {
+          name: 'Kelly Toy',
+          handle: '@kellytoy · Çevrimiçi',
+          avatar: 'https://lh3.googleusercontent.com/aida/ALJJyrAa1zwy00mSr-V6EpxzKzcyf0tib-AYjeLf3G5V4lsnFLWUHU4FC_PZy6FzUM_csdJAxZXyJAT-pS_z-O8cF4_-Zo40E8e0VJBWCCOhAx8x9z8dWyKRmGG-RPBPrXRQ6JtFrE8x6nPh5Chues6PDag7LTIQ4Kl60M92znVxjTtPgT_cGsbJ8eQ1WWde6vhqHJ_3W_KA03OjgcyQ3DXWBsy0e85SvEcyXtY7lJLXrwL5ULdO73ar',
+          bio: 'Fotoğraf, kahve ve gece sohbetleri. İstanbul.'
+        },
+        arnova: {
+          name: 'Arnova',
+          handle: '@arnova · Çevrimiçi',
+          avatar: 'https://lh3.googleusercontent.com/aida/ALJJyrDKQbOfVVs1jaxyHVDhwYdNvdJaxIkU-PCwUAL2QVsB7YPcTnzTUVQSoA-IJcehyqjNu-8n0ZMJkym8kKoPGwpgDCpq66Q-kB0oLh8vEMYnmhQZ5StcCWgjfJC7ITTsORnwEfASg4_po6-ln6yqghf89FpAJm7W2mmVyHVE9zOAMS2YUCU11zgI4CVrt-0rM0782TiI_5QolJ-qE06IwQKbddOQdIr27ZyEQCE5MCwOLaGmQMQr',
+          bio: 'Teras akşamları, derin sohbetler ve tasarım.'
+        },
+        sofia: {
+          name: 'Sofia',
+          handle: '@sofia · Çevrimiçi',
+          avatar: 'https://lh3.googleusercontent.com/aida/ALJJyrD--2y4QpRndXvIhN2qg0iJUdbV94_HTg6RCohN7G7Lx-YaARNAl48p6w9fXLOKsoxKqNEPb8mS9Ny5TSuduq-DD6hie2LCc7BTVVEIbkCpWqhbxXhCvGoZHCWFoNS8fxRmPHpHeULTvq2AS7Kpr7DTUFBjJ2rp4W4MxIONrYqDjBwH13tXbrVTNdrirTSg04cVnaUvhrB3VKoRogzC0g51rErJUTqkCRqFDAtkn3YpBfDrKhJC',
+          bio: 'Modern sanat, sergiler ve elektronik müzik.'
+        }
+      };
+      const userKey = new URLSearchParams(window.location.search).get('user')?.toLowerCase();
+      if (userKey && DIRECTORY[userKey]) {
+        const u = DIRECTORY[userKey];
+        const av = document.getElementById('cp-avatar');
+        const nm = document.getElementById('cp-name');
+        const hd = document.getElementById('cp-handle');
+        const bi = document.getElementById('cp-bio');
+        if (av) { av.src = u.avatar; av.alt = u.name; }
+        if (nm) nm.textContent = u.name;
+        if (hd) hd.textContent = u.handle;
+        if (bi) bi.textContent = u.bio;
+        if (blockLabel) blockLabel.textContent = u.name + ' Kişisini Engelle';
+        if (mediaCaption) mediaCaption.textContent = u.name + ' · 1 / ' + mediaItems.length;
+      }
+    })();
+  </script>
+
+</body></html>

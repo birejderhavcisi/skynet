@@ -1,0 +1,358 @@
+<!DOCTYPE html><html lang="tr" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sesli &amp; Görüntülü Arama — Mobile</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="bce63027fd59dd6e===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#FF0066',
+        'primary-hover': '#D90057',
+        'on-primary': '#1A1A1A',
+        'background': '#020305',
+        'on-background': '#FFFFFF',
+        'surface': '#020305',
+        'surface-elevated': '#0B0D10',
+        'surface-container': '#12141A',
+        'surface-container-high': '#1B1E26',
+        'on-surface': '#FFFFFF',
+        'on-surface-variant': '#B3B5B8',
+        'outline': '#6B7280',
+        'outline-variant': '#1F2229',
+        'outgoing-bubble': '#1B1E26',
+        'on-outgoing-bubble': '#FFFFFF',
+        'incoming-bubble': '#12141A',
+        'on-incoming-bubble': '#F3F4F6',
+        'highlight-yellow': '#FFDA07',
+        'on-highlight-yellow': '#020305',
+        'status-connected': '#22C55E',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '16px',
+        'md': '24px',
+        'lg': '28px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '20px',
+        'panel-pad': '24px',
+      },
+      fontFamily: {
+        'headline': ['"Poppins"', 'sans-serif'],
+        'body': ['"Poppins"', 'sans-serif'],
+        'label': ['"Poppins"', 'sans-serif'],
+      },
+      fontSize: {
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-md': ['16px', { lineHeight: '22px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'message-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'message-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'message-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    html { scroll-behavior: smooth; background-color: #020305; }
+    a, button { -webkit-tap-highlight-color: transparent; }
+    @keyframes skynetPageIn {
+      from { opacity: 0.9; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes skynetLoaderOut {
+      0%, 80% { opacity: 1; visibility: visible; transform: scale(1); }
+      100% { opacity: 0; visibility: hidden; transform: scale(1.04); }
+    }
+    #skynet-page-loader { display: none; }
+    #skynet-page-loader.is-active {
+      display: flex;
+      animation: skynetLoaderOut 1800ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    body > div:first-of-type {
+      animation: skynetPageIn 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    @keyframes callRing {
+      0% { transform: scale(0.95); opacity: 0.65; }
+      70% { transform: scale(1.35); opacity: 0; }
+      100% { transform: scale(1.35); opacity: 0; }
+    }
+    .call-pulse-ring {
+      animation: callRing 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+    }
+  </style>
+</head>
+<body class="bg-background text-on-surface font-body antialiased selection:bg-primary selection:text-on-primary">
+
+  <aside id="skynet-page-loader" aria-hidden="true" class="fixed inset-0 z-[100] bg-background items-center justify-center pointer-events-none">
+    <div class="relative flex items-center justify-center w-20 h-20">
+      <span class="absolute inset-0 rounded-full border-2 border-primary/20 border-t-primary animate-spin"></span>
+      <span class="absolute inset-2 rounded-full bg-primary/10 blur-md"></span>
+      <img src="https://lh3.googleusercontent.com/aida/ALJJyrDIXyEO2YU1mw-ch2xcEnCOKcEvGhIxxUrPpFv22jtmCSOF8OWTMc_4jyZD1Vjhv7sGORB33k1uUBwP5Iyy8clSj0mt7uyY1Xb-R6qyoIJpejWYlKXtqxALRKTnlU-eDSTdGNcSRk_8YHkGBnF_LTKZwFcEZCmoW43lL5dSNt2RKasYoBOs44OKgeqjMX1comzb5cKYIxCoMkbN0ZoI7CCZtbFbSaVhZzoiwGCRgkBFI8o9jcDKnEe-Cd-EIf0" alt class="relative w-10 h-10 object-contain" data-stitch-original-src="8a86c7ac10cfe989===../../images/skynet_logo_minimal.png">
+    </div>
+  </aside>
+  <script>
+    (function () {
+      var loader = document.getElementById('skynet-page-loader');
+      var cameFromNav = false;
+      try {
+        if (window.name === 'skynet_nav') { cameFromNav = true; window.name = ''; }
+        if (sessionStorage.getItem('skynet_nav') === '1') { cameFromNav = true; sessionStorage.removeItem('skynet_nav'); }
+      } catch (_) {}
+      if (cameFromNav && loader) { loader.classList.add('is-active'); }
+      document.addEventListener('click', function (e) {
+        var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+        if (a && a.getAttribute('href') && a.getAttribute('href').charAt(0) !== '#') {
+          try { window.name = 'skynet_nav'; sessionStorage.setItem('skynet_nav', '1'); } catch (_) {}
+          if (loader) { loader.classList.remove('is-active'); void loader.offsetWidth; loader.classList.add('is-active'); }
+        }
+      }, true);
+    })();
+  </script>
+
+  <div class="relative min-h-screen w-full flex flex-col justify-between bg-background overflow-hidden">
+
+    <!-- Ambient Video / Neon Backdrop -->
+    <div id="video-backdrop" class="absolute inset-0 pointer-events-none transition-opacity duration-300 opacity-0">
+      <img src="https://lh3.googleusercontent.com/aida/ALJJyrAa1zwy00mSr-V6EpxzKzcyf0tib-AYjeLf3G5V4lsnFLWUHU4FC_PZy6FzUM_csdJAxZXyJAT-pS_z-O8cF4_-Zo40E8e0VJBWCCOhAx8x9z8dWyKRmGG-RPBPrXRQ6JtFrE8x6nPh5Chues6PDag7LTIQ4Kl60M92znVxjTtPgT_cGsbJ8eQ1WWde6vhqHJ_3W_KA03OjgcyQ3DXWBsy0e85SvEcyXtY7lJLXrwL5ULdO73ar" alt class="w-full h-full object-cover opacity-45 scale-105 blur-[2px]" data-stitch-original-src="d106166645a84a27===../../images/avatar_kelly.jpg">
+      <div class="absolute inset-0 bg-gradient-to-b from-background/85 via-background/35 to-background/95"></div>
+    </div>
+    <div class="absolute inset-x-0 top-0 h-72 bg-[radial-gradient(ellipse_75%_60%_at_50%_0%,rgba(255,0,102,0.16),transparent)] pointer-events-none"></div>
+
+    <!-- Top Bar -->
+    <div class="relative z-10 flex flex-col">
+      <div class="flex items-center justify-between px-panel-pad pt-gutter-md pb-gutter-sm">
+        <span class="font-label text-label-md text-on-surface tabular-nums">9:41</span>
+        <div class="flex items-center gap-gutter-xs text-on-surface">
+          <span class="material-symbols-outlined text-body-sm" aria-hidden="true">signal_cellular_alt</span>
+          <span class="material-symbols-outlined text-body-sm" aria-hidden="true">wifi</span>
+          <span class="material-symbols-outlined text-body-sm" aria-hidden="true">battery_full</span>
+        </div>
+      </div>
+
+      <header class="flex items-center justify-between px-panel-pad py-gutter-md">
+        <a href="ActiveChatThread.html" aria-label="Sohbete dön" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface-container/80 backdrop-blur-md border border-outline-variant text-on-surface hover:border-primary transition-colors">
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">keyboard_arrow_down</span>
+        </a>
+        <div class="inline-flex items-center gap-gutter-xs px-3 py-1.5 rounded-full bg-surface-container/80 backdrop-blur-md border border-outline-variant">
+          <span class="w-2 h-2 rounded-full bg-status-connected animate-pulse"></span>
+          <span id="call-mode-badge" class="font-label text-label-sm text-on-surface">Şifreli Sesli Arama</span>
+        </div>
+        <button id="call-pip-switch" type="button" aria-label="Kamerayı çevir" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface-container/80 backdrop-blur-md border border-outline-variant text-on-surface-variant hover:text-on-surface hover:border-primary transition-colors">
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">cameraswitch</span>
+        </button>
+      </header>
+    </div>
+
+    <!-- Center Caller Info -->
+    <main class="relative z-10 flex-1 flex flex-col items-center justify-center px-panel-pad text-center gap-gutter-lg">
+      <div id="audio-avatar-stage" class="relative flex items-center justify-center">
+        <span class="call-pulse-ring absolute w-40 h-40 rounded-full border border-primary/40"></span>
+        <span class="call-pulse-ring absolute w-48 h-48 rounded-full border border-primary/20" style="animation-delay: 0.9s;"></span>
+        <div class="relative w-32 h-32 rounded-full p-1 bg-gradient-to-tr from-[#7A0033] via-primary to-[#FF66A3] shadow-lg">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrAa1zwy00mSr-V6EpxzKzcyf0tib-AYjeLf3G5V4lsnFLWUHU4FC_PZy6FzUM_csdJAxZXyJAT-pS_z-O8cF4_-Zo40E8e0VJBWCCOhAx8x9z8dWyKRmGG-RPBPrXRQ6JtFrE8x6nPh5Chues6PDag7LTIQ4Kl60M92znVxjTtPgT_cGsbJ8eQ1WWde6vhqHJ_3W_KA03OjgcyQ3DXWBsy0e85SvEcyXtY7lJLXrwL5ULdO73ar" alt="Kelly Toy" class="w-full h-full rounded-full object-cover border-2 border-background" data-stitch-original-src="d106166645a84a27===../../images/avatar_kelly.jpg">
+        </div>
+      </div>
+
+      <div class="flex flex-col items-center gap-gutter-xs">
+        <h1 class="font-headline text-headline-lg text-on-surface">Kelly Toy</h1>
+        <p id="call-timer" class="font-label text-label-lg text-primary tabular-nums">00:01</p>
+        <p id="call-status-note" class="font-body text-body-sm text-on-surface-variant">HD Ses Bağlantısı Aktif</p>
+      </div>
+    </main>
+
+    <!-- Self PiP Preview (Visible in Video Mode) -->
+    <div id="self-pip" class="hidden fixed right-5 bottom-36 z-20 w-24 h-32 rounded-md overflow-hidden border-2 border-primary/70 bg-surface-container shadow-xl">
+      <img src="https://lh3.googleusercontent.com/aida/ALJJyrDKQbOfVVs1jaxyHVDhwYdNvdJaxIkU-PCwUAL2QVsB7YPcTnzTUVQSoA-IJcehyqjNu-8n0ZMJkym8kKoPGwpgDCpq66Q-kB0oLh8vEMYnmhQZ5StcCWgjfJC7ITTsORnwEfASg4_po6-ln6yqghf89FpAJm7W2mmVyHVE9zOAMS2YUCU11zgI4CVrt-0rM0782TiI_5QolJ-qE06IwQKbddOQdIr27ZyEQCE5MCwOLaGmQMQr" alt="Sen" class="w-full h-full object-cover" data-stitch-original-src="7d9c21f0fa0ed58d===../../images/avatar_arnova.jpg">
+      <span class="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-background/75 font-label text-[10px] text-on-surface">Sen</span>
+    </div>
+
+    <!-- Bottom Call Controls -->
+    <footer class="relative z-10 px-panel-pad pb-10 pt-gutter-lg">
+      <div class="rounded-lg bg-surface-elevated/85 backdrop-blur-md border border-outline-variant p-gutter-md flex items-center justify-around">
+        <button id="call-mute-btn" type="button" aria-label="Mikrofonu kapat" aria-pressed="false" class="flex flex-col items-center gap-1.5 text-on-surface hover:text-primary active:scale-95 transition-all">
+          <span class="w-12 h-12 rounded-full bg-surface-container border border-outline-variant flex items-center justify-center">
+            <span class="material-symbols-outlined text-[22px]" aria-hidden="true">mic</span>
+          </span>
+          <span class="font-label text-label-sm text-on-surface-variant">Mikrofon</span>
+        </button>
+
+        <button id="call-cam-btn" type="button" aria-label="Kamerayı aç" aria-pressed="false" class="flex flex-col items-center gap-1.5 text-on-surface hover:text-primary active:scale-95 transition-all">
+          <span class="w-12 h-12 rounded-full bg-surface-container border border-outline-variant flex items-center justify-center">
+            <span class="material-symbols-outlined text-[22px]" aria-hidden="true">videocam_off</span>
+          </span>
+          <span class="font-label text-label-sm text-on-surface-variant">Kamera</span>
+        </button>
+
+        <button id="call-speaker-btn" type="button" aria-label="Hoparlör" aria-pressed="true" class="flex flex-col items-center gap-1.5 text-on-surface hover:text-primary active:scale-95 transition-all">
+          <span class="w-12 h-12 rounded-full bg-surface-container-high border border-primary/50 text-primary flex items-center justify-center">
+            <span class="material-symbols-outlined text-[22px]" aria-hidden="true">volume_up</span>
+          </span>
+          <span class="font-label text-label-sm text-on-surface-variant">Hoparlör</span>
+        </button>
+
+        <a href="ActiveChatThread.html" aria-label="Aramayı sonlandır" class="flex flex-col items-center gap-1.5 active:scale-95 transition-all">
+          <span class="w-14 h-12 rounded-full bg-primary hover:bg-primary-hover text-white flex items-center justify-center shadow-md">
+            <span class="material-symbols-outlined text-[24px]" aria-hidden="true">call_end</span>
+          </span>
+          <span class="font-label text-label-sm text-primary">Kapat</span>
+        </a>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      const params = new URLSearchParams(window.location.search);
+      let isVideo = params.get('mode') === 'video';
+      let isMuted = false;
+      let isSpeaker = true;
+      let frontCam = true;
+      let seconds = 1;
+
+      const timerEl = document.getElementById('call-timer');
+      const modeBadge = document.getElementById('call-mode-badge');
+      const statusNote = document.getElementById('call-status-note');
+      const backdrop = document.getElementById('video-backdrop');
+      const selfPip = document.getElementById('self-pip');
+      const avatarStage = document.getElementById('audio-avatar-stage');
+      const pipSwitchBtn = document.getElementById('call-pip-switch');
+      const camBtn = document.getElementById('call-cam-btn');
+      const muteBtn = document.getElementById('call-mute-btn');
+      const speakerBtn = document.getElementById('call-speaker-btn');
+
+      function pad(n) { return n < 10 ? '0' + n : String(n); }
+      setInterval(function () {
+        seconds += 1;
+        const m = Math.floor(seconds / 60);
+        const s = seconds % 60;
+        if (timerEl) timerEl.textContent = pad(m) + ':' + pad(s);
+      }, 1000);
+
+      function syncVideoUI() {
+        const icon = camBtn ? camBtn.querySelector('.material-symbols-outlined') : null;
+        const circle = camBtn ? camBtn.querySelector('span:first-child') : null;
+        if (isVideo) {
+          backdrop.classList.remove('opacity-0');
+          backdrop.classList.add('opacity-100');
+          selfPip.classList.remove('hidden');
+          avatarStage.classList.add('hidden');
+          if (pipSwitchBtn) pipSwitchBtn.classList.remove('opacity-40', 'pointer-events-none');
+          modeBadge.textContent = 'Görüntülü Arama';
+          statusNote.textContent = frontCam ? 'Ön Kamera · 1080p' : 'Arka Kamera · 1080p';
+          if (icon) icon.textContent = 'videocam';
+          if (circle) {
+            circle.classList.remove('bg-surface-container', 'border-outline-variant');
+            circle.classList.add('bg-surface-container-high', 'border-primary/50', 'text-primary');
+          }
+        } else {
+          backdrop.classList.add('opacity-0');
+          backdrop.classList.remove('opacity-100');
+          selfPip.classList.add('hidden');
+          avatarStage.classList.remove('hidden');
+          if (pipSwitchBtn) pipSwitchBtn.classList.add('opacity-40', 'pointer-events-none');
+          modeBadge.textContent = 'Şifreli Sesli Arama';
+          statusNote.textContent = 'HD Ses Bağlantısı Aktif';
+          if (icon) icon.textContent = 'videocam_off';
+          if (circle) {
+            circle.classList.remove('bg-surface-container-high', 'border-primary/50', 'text-primary');
+            circle.classList.add('bg-surface-container', 'border-outline-variant');
+          }
+        }
+        if (camBtn) camBtn.setAttribute('aria-pressed', String(isVideo));
+      }
+
+      syncVideoUI();
+
+      if (camBtn) {
+        camBtn.addEventListener('click', function () {
+          isVideo = !isVideo;
+          syncVideoUI();
+        });
+      }
+
+      if (pipSwitchBtn) {
+        pipSwitchBtn.addEventListener('click', function () {
+          if (!isVideo) return;
+          frontCam = !frontCam;
+          const pipImg = selfPip ? selfPip.querySelector('img') : null;
+          if (pipImg) pipImg.classList.toggle('scale-x-[-1]', !frontCam);
+          statusNote.textContent = frontCam ? 'Ön Kamera · 1080p' : 'Arka Kamera · 1080p';
+        });
+      }
+
+      if (muteBtn) {
+        muteBtn.addEventListener('click', function () {
+          isMuted = !isMuted;
+          muteBtn.setAttribute('aria-pressed', String(isMuted));
+          const icon = muteBtn.querySelector('.material-symbols-outlined');
+          const circle = muteBtn.querySelector('span:first-child');
+          if (icon) icon.textContent = isMuted ? 'mic_off' : 'mic';
+          if (circle) {
+            circle.classList.toggle('bg-surface-container', !isMuted);
+            circle.classList.toggle('border-outline-variant', !isMuted);
+            circle.classList.toggle('bg-primary', isMuted);
+            circle.classList.toggle('text-white', isMuted);
+            circle.classList.toggle('border-primary', isMuted);
+          }
+        });
+      }
+
+      if (speakerBtn) {
+        speakerBtn.addEventListener('click', function () {
+          isSpeaker = !isSpeaker;
+          speakerBtn.setAttribute('aria-pressed', String(isSpeaker));
+          const icon = speakerBtn.querySelector('.material-symbols-outlined');
+          const circle = speakerBtn.querySelector('span:first-child');
+          if (icon) icon.textContent = isSpeaker ? 'volume_up' : 'hearing';
+          if (circle) {
+            circle.classList.toggle('bg-surface-container', !isSpeaker);
+            circle.classList.toggle('border-outline-variant', !isSpeaker);
+            circle.classList.toggle('bg-surface-container-high', isSpeaker);
+            circle.classList.toggle('border-primary/50', isSpeaker);
+            circle.classList.toggle('text-primary', isSpeaker);
+          }
+        });
+      }
+    })();
+  </script>
+
+</body></html>

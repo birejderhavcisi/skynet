@@ -1,0 +1,189 @@
+export type RouteName =
+  | 'auth'
+  | 'home'
+  | 'chats'
+  | 'rooms'
+  | 'profile'
+  | 'chat-thread'
+  | 'room-thread'
+  | 'join-room'
+  | 'contact-profile'
+  | 'call';
+
+export type RoomIconKey =
+  | 'hash'
+  | 'forum'
+  | 'music_note'
+  | 'sports_esports'
+  | 'palette'
+  | 'code'
+  | 'local_cafe';
+
+export type UserStatusOption =
+  | 'Çevrimiçi'
+  | 'Meşgul'
+  | 'Rahatsız Etme'
+  | 'Görünmez';
+
+export interface StoryItem {
+  id: string;
+  media: string;
+  time: string;
+  music: string;
+  location: string;
+  caption: string;
+  createdAtMs?: number;
+  reactions?: Record<string, number>;
+  reactionUsers?: Record<string, string[]>;
+  viewerIds?: string[];
+}
+
+export interface StoryUser {
+  id: string;
+  slug: string;
+  name: string;
+  avatar: string;
+  isSelf?: boolean;
+  items: StoryItem[];
+}
+
+export interface ContactProfile {
+  slug: string;
+  name: string;
+  handle: string;
+  avatar: string;
+  bio: string;
+  online: boolean;
+  statusText: string;
+}
+
+export interface PinnedMessageSummary {
+  id: string;
+  text: string;
+  authorName: string;
+}
+
+export interface Room {
+  id: string;
+  tag: string;
+  description: string;
+  activeCount: number;
+  icon: RoomIconKey;
+  pinned?: boolean;
+  joined?: boolean;
+  isNew?: boolean;
+  unreadCount?: number;
+  lastActivity: string;
+  lastSenderId?: string;
+  lastMessageAtMs?: number;
+  ownerId?: string;
+  inviteCode?: string;
+  memberIds?: string[];
+  pinnedMessage?: PinnedMessageSummary | null;
+  category: 'popular' | 'interest';
+  privacy: 'public' | 'private';
+}
+
+export interface ChatThreadSummary {
+  id: string;
+  contactSlug: string;
+  name: string;
+  avatar: string;
+  lastMessage: string;
+  lastSenderId?: string;
+  pinnedMessage?: PinnedMessageSummary | null;
+  time: string;
+  unreadCount: number;
+  online: boolean;
+  readStatus?: 'sent' | 'read';
+  avatarZoom?: boolean;
+  pinned?: boolean;
+}
+
+export interface PollOption {
+  label: string;
+  votes: number;
+}
+
+export interface MessageQuote {
+  author: string;
+  text: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  sender: 'me' | 'other' | 'system';
+  authorName?: string;
+  authorColor?: string;
+  authorAvatar?: string;
+  authorSlug?: string;
+  text?: string;
+  time: string;
+  type: 'text' | 'image' | 'layered-image' | 'voice' | 'document' | 'location' | 'poll' | 'system';
+  mediaUrl?: string;
+  mediaLabel?: string;
+  docName?: string;
+  docSize?: string;
+  docData?: string;
+  locationTitle?: string;
+  locationSubtitle?: string;
+  voiceDuration?: string;
+  audioData?: string;
+  pollQuestion?: string;
+  pollOptions?: PollOption[];
+  pollVotes?: Record<string, number>;
+  pollSelectedIndex?: number;
+  quote?: MessageQuote;
+  liked?: boolean;
+  disliked?: boolean;
+  edited?: boolean;
+  reactions?: Record<string, number>;
+  reactionUsers?: Record<string, string[]>;
+  myReactions?: string[];
+  createdAtMs?: number;
+}
+
+export interface AppNotification {
+  id: string;
+  title: string;
+  time: string;
+  unread: boolean;
+  type: 'dm' | 'room' | 'invite' | 'story' | 'call';
+  avatar?: string;
+  fromUid?: string;
+  targetRoute: RouteName;
+  targetId?: string;
+}
+
+export interface ActiveSession {
+  id: string;
+  device: string;
+  location: string;
+  status: string;
+  isCurrent: boolean;
+  isMobile?: boolean;
+}
+
+export interface ProfileState {
+  name: string;
+  handle: string;
+  bio: string;
+  avatar: string;
+  status: UserStatusOption;
+  notificationsEnabled: boolean;
+  roomInvitesEnabled: boolean;
+  readReceiptsEnabled: boolean;
+  blockedUsers: string[];
+  mutedChats: string[];
+  mutedRooms: string[];
+  clearedChats: Record<string, number>;
+  sessions: ActiveSession[];
+}
+
+export interface SharedMediaItem {
+  id: string;
+  src: string;
+  alt: string;
+  date: string;
+  liked: boolean;
+}
