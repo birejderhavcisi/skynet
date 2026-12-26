@@ -55,7 +55,12 @@ interface FirebaseContextValue {
   clearAuthMessages: () => void;
   signInWithGoogle: () => Promise<User | null>;
   signInWithEmail: (email: string, password: string) => Promise<User | null>;
-  signUpWithEmail: (name: string, email: string, password: string) => Promise<User | null>;
+  signUpWithEmail: (
+    name: string,
+    email: string,
+    password: string,
+    username?: string
+  ) => Promise<User | null>;
   sendPasswordReset: (email: string) => Promise<boolean>;
   resendVerificationEmail: () => Promise<boolean>;
   refreshEmailVerification: () => Promise<boolean>;
@@ -133,7 +138,12 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
   );
 
   const signUpWithEmail = useCallback(
-    async (name: string, email: string, password: string): Promise<User | null> => {
+    async (
+      name: string,
+      email: string,
+      password: string,
+      username?: string
+    ): Promise<User | null> => {
       setAuthBusy(true);
       setAuthError(null);
       setAuthSuccess(null);
@@ -142,6 +152,22 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         const cleanName = name.trim().slice(0, 40);
         if (cleanName) {
           await updateProfile(result.user, { displayName: cleanName }).catch(() => {});
+        }
+        const cleanedHandle = (username || '')
+          .trim()
+          .replace(/^@+/, '')
+          .toLowerCase()
+          .replace(/[^a-z0-9_.-]/g, '')
+          .slice(0, 30);
+        if (cleanedHandle) {
+          try {
+            window.localStorage.setItem(
+              `skynet_pending_handle_${result.user.uid}`,
+              `@${cleanedHandle}`
+            );
+          } catch {
+            // ignore storage errors
+          }
         }
         await sendEmailVerification(result.user).catch(() => {});
         setEmailVerified(Boolean(result.user.emailVerified));

@@ -7,6 +7,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   limit,
   limitToLast,
@@ -23,7 +24,6 @@ import {
   getMyReactionsFromMap,
   isStoryActive,
 } from '../utils/chatLogic';
-import { ASSETS } from '../data/seed';
 import type {
   ActiveSession,
   AppNotification,
@@ -66,15 +66,20 @@ export function sanitizeHandle(raw: string | undefined, fallbackName = 'kullanic
   return `@${trimmed}`;
 }
 
+export function isLegacyDefaultAvatar(url: string | undefined): boolean {
+  if (!url) return false;
+  return url.startsWith('/src/assets/images/avatar_');
+}
+
 /**
  * Ensures only safe, compact URLs (<= 500 chars) are persisted to Firestore.
  * Large Base64 data URLs stay local to avoid Firestore's 1 MiB doc limit and write costs.
  */
 export function sanitizeSafeUrl(
   url: string | undefined,
-  fallback = ASSETS.arnova
+  fallback = ''
 ): string {
-  if (!url) return fallback;
+  if (!url || isLegacyDefaultAvatar(url)) return fallback;
   if (url.length <= 500 && (url.startsWith('https://') || url.startsWith('http://') || url.startsWith('/'))) {
     return url;
   }
@@ -87,9 +92,9 @@ export function sanitizeSafeUrl(
  */
 export function sanitizeAvatarUrl(
   url: string | undefined,
-  fallback = ASSETS.arnova
+  fallback = ''
 ): string {
-  if (!url) return fallback;
+  if (!url || isLegacyDefaultAvatar(url)) return fallback;
   if (url.length <= 500 && (url.startsWith('https://') || url.startsWith('http://') || url.startsWith('/'))) {
     return url;
   }
@@ -143,56 +148,116 @@ export async function ensureUserDocs(
 
   let publicSnap;
   try {
-    publicSnap = await getDoc(publicRef);
+    try {
+      publicSnap = await getDocFromServer(publicRef);
+    } catch {
+      publicSnap = await getDoc(publicRef);
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, publicPath);
   }
 
   let settingsSnap;
   try {
-    settingsSnap = await getDoc(settingsRef);
+    try {
+      settingsSnap = await getDocFromServer(settingsRef);
+    } catch {
+      settingsSnap = await getDoc(settingsRef);
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, settingsPath);
   }
 
   const defaultName = clampString(user.displayName || fallbackProfile.name, 40) || 'Kullanıcı';
+  let pendingHandle = '';
+  try {
+    pendingHandle = window.localStorage.getItem(`skynet_pending_handle_${uid}`) || '';
+  } catch {
+    // ignore storage errors
+  }
   const emailLocal = user.email?.split('@')[0] || defaultName;
-  const defaultHandle = sanitizeHandle(emailLocal, defaultName);
-  const defaultAvatar = sanitizeSafeUrl(user.photoURL || fallbackProfile.avatar, ASSETS.arnova);
+  const defaultHandle = sanitizeHandle(pendingHandle || emailLocal, defaultName);
+  const defaultAvatar = sanitizeSafeUrl(user.photoURL || fallbackProfile.avatar, '');
 
   let hydratedName = defaultName;
   let hydratedHandle = defaultHandle;
   let hydratedBio = clampString(fallbackProfile.bio, 160);
   let hydratedAvatar = defaultAvatar;
-  let hydratedStatus: UserStatusOption = fallbackProfile.status;
+  let hydratedStatus: UserStatusOption = VALID_STATUSES.includes(fallbackProfile.status)
+    ? fallbackProfile.status
+    : 'Çevrimiçi';
 
-  if (!publicSnap.exists()) {
+  const clearPendingHandle = () => {
+    if (!pendingHandle) return;
     try {
-      await setDoc(publicRef, {
-        uid,
-        name: defaultName,
-        handle: defaultHandle,
-        bio: hydratedBio,
-        avatar: defaultAvatar,
-        status: hydratedStatus,
-        isPublic: true,
-        isOnline: true,
-        lastSeenAt: serverTimestamp(),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, publicPath);
+      window.localStorage.removeItem(`skynet_pending_handle_${uid}`);
+    } catch {
+      // ignore storage errors
     }
-  } else {
-    const data = publicSnap.data();
-    hydratedName = typeof data.name === 'string' ? data.name : defaultName;
+  };
+
+  const applyPublicData = (data: Record<string, unknown>) => {
+    hydratedName = typeof data.name === 'string' && data.name.trim() ? data.name : defaultName;
     hydratedHandle = typeof data.handle === 'string' ? data.handle : defaultHandle;
     hydratedBio = typeof data.bio === 'string' ? data.bio : hydratedBio;
-    hydratedAvatar = typeof data.avatar === 'string' ? data.avatar : defaultAvatar;
+    const rawAvatar = typeof data.avatar === 'string' ? data.avatar : '';
+    hydratedAvatar = isLegacyDefaultAvatar(rawAvatar) ? '' : rawAvatar || defaultAvatar;
     if (VALID_STATUSES.includes(data.status as UserStatusOption)) {
       hydratedStatus = data.status as UserStatusOption;
     }
+    clearPendingHandle();
+  };
+
+  const isPermissionDenied = (err: unknown): boolean => {
+    const code =
+      err && typeof err === 'object' && 'code' in err
+        ? String((err as { code: unknown }).code)
+        : '';
+    return code === 'permission-denied';
+  };
+
+  if (!publicSnap.exists()) {
+    const publicPayload = {
+      uid,
+      name: defaultName,
+      handle: defaultHandle,
+      bio: hydratedBio,
+      avatar: defaultAvatar,
+      status: hydratedStatus,
+      isPublic: true,
+      isOnline: true,
+      lastSeenAt: serverTimestamp(),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    try {
+      await setDoc(publicRef, publicPayload);
+      clearPendingHandle();
+    } catch (error) {
+      if (isPermissionDenied(error)) {
+        try {
+          const recheck = await getDocFromServer(publicRef);
+          if (recheck.exists()) {
+            applyPublicData(recheck.data() as Record<string, unknown>);
+            await updateDoc(publicRef, {
+              isOnline: true,
+              lastSeenAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            }).catch(() => {});
+          } else {
+            await user.getIdToken(true);
+            await setDoc(publicRef, publicPayload);
+            clearPendingHandle();
+          }
+        } catch (retryError) {
+          handleFirestoreError(retryError, OperationType.CREATE, publicPath);
+        }
+      } else {
+        handleFirestoreError(error, OperationType.CREATE, publicPath);
+      }
+    }
+  } else {
+    applyPublicData(publicSnap.data() as Record<string, unknown>);
   }
 
   let notificationsEnabled = fallbackProfile.notificationsEnabled;
@@ -205,27 +270,7 @@ export async function ensureUserDocs(
   let mutedRooms: string[] = fallbackProfile.mutedRooms.slice(0, 50);
   let clearedChats: Record<string, number> = { ...fallbackProfile.clearedChats };
 
-  if (!settingsSnap.exists()) {
-    try {
-      await setDoc(settingsRef, {
-        ownerId: uid,
-        email: clampString(user.email || '', 160),
-        notificationsEnabled,
-        roomInvitesEnabled,
-        readReceiptsEnabled,
-        blockedUsers,
-        pinnedChats,
-        pinnedRooms,
-        mutedChats,
-        mutedRooms,
-        clearedChats,
-        updatedAt: serverTimestamp(),
-      });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, settingsPath);
-    }
-  } else {
-    const s = settingsSnap.data();
+  const applySettingsData = (s: Record<string, unknown>) => {
     notificationsEnabled = Boolean(s.notificationsEnabled ?? notificationsEnabled);
     roomInvitesEnabled = Boolean(s.roomInvitesEnabled ?? roomInvitesEnabled);
     readReceiptsEnabled = Boolean(s.readReceiptsEnabled ?? readReceiptsEnabled);
@@ -241,6 +286,44 @@ export async function ensureUserDocs(
       }
       clearedChats = parsed;
     }
+  };
+
+  if (!settingsSnap.exists()) {
+    const settingsPayload = {
+      ownerId: uid,
+      email: clampString(user.email || '', 160),
+      notificationsEnabled,
+      roomInvitesEnabled,
+      readReceiptsEnabled,
+      blockedUsers,
+      pinnedChats,
+      pinnedRooms,
+      mutedChats,
+      mutedRooms,
+      clearedChats,
+      updatedAt: serverTimestamp(),
+    };
+    try {
+      await setDoc(settingsRef, settingsPayload);
+    } catch (error) {
+      if (isPermissionDenied(error)) {
+        try {
+          const recheck = await getDocFromServer(settingsRef);
+          if (recheck.exists()) {
+            applySettingsData(recheck.data() as Record<string, unknown>);
+          } else {
+            await user.getIdToken(true);
+            await setDoc(settingsRef, settingsPayload);
+          }
+        } catch (retryError) {
+          handleFirestoreError(retryError, OperationType.CREATE, settingsPath);
+        }
+      } else {
+        handleFirestoreError(error, OperationType.CREATE, settingsPath);
+      }
+    }
+  } else {
+    applySettingsData(settingsSnap.data() as Record<string, unknown>);
   }
 
   return {
@@ -265,17 +348,20 @@ export async function ensureUserDocs(
 
 export async function saveUserPublicPatch(
   uid: string,
-  patch: Partial<Pick<ProfileState, 'name' | 'handle' | 'bio' | 'avatar' | 'status'>>
+  patch: Partial<Pick<ProfileState, 'name' | 'bio' | 'avatar' | 'status'>>
 ): Promise<void> {
   const path = `users/${uid}`;
   const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
-  if (patch.name !== undefined) payload.name = clampString(patch.name, 40) || 'Kullanıcı';
-  if (patch.handle !== undefined) payload.handle = sanitizeHandle(patch.handle);
+  if (patch.name !== undefined) {
+    const cleanName = clampString(patch.name, 40);
+    if (cleanName) payload.name = cleanName;
+  }
   if (patch.bio !== undefined) payload.bio = clampString(patch.bio, 160);
-  if (patch.avatar !== undefined) payload.avatar = sanitizeAvatarUrl(patch.avatar);
+  if (patch.avatar !== undefined) payload.avatar = sanitizeAvatarUrl(patch.avatar, '');
   if (patch.status !== undefined && VALID_STATUSES.includes(patch.status)) {
     payload.status = patch.status;
   }
+  if (Object.keys(payload).length <= 1) return;
   try {
     await updateDoc(doc(db, 'users', uid), payload);
   } catch (error) {
@@ -370,11 +456,12 @@ function mapDocToPublicUser(docId: string, data: Record<string, unknown>): Publi
       : data.updatedAt instanceof Timestamp
         ? data.updatedAt.toMillis()
         : 0;
+  const rawAvatar = typeof data.avatar === 'string' ? data.avatar : '';
   return {
     uid: String(data.uid || docId),
     name: String(data.name || 'Kullanıcı'),
     handle: String(data.handle || '@skynet'),
-    avatar: typeof data.avatar === 'string' ? data.avatar : ASSETS.arnova,
+    avatar: isLegacyDefaultAvatar(rawAvatar) ? '' : rawAvatar,
     bio: typeof data.bio === 'string' ? data.bio : '',
     status: VALID_STATUSES.includes(data.status as UserStatusOption)
       ? (data.status as UserStatusOption)
@@ -699,10 +786,55 @@ export async function updateRoomMetaDoc(
   }
 }
 
+export function subscribeRoomDoc(
+  roomId: string,
+  myUid: string,
+  onData: (room: Room) => void,
+  onDeleted: () => void
+): () => void {
+  const safeRoomId = sanitizeId(roomId);
+  return onSnapshot(
+    doc(db, 'rooms', safeRoomId),
+    (snapshot) => {
+      if (!snapshot.exists()) {
+        onDeleted();
+        return;
+      }
+      onData(mapDocToRoom(snapshot.id, snapshot.data() as Record<string, unknown>, [], myUid));
+    },
+    (error) => {
+      const code =
+        error && typeof error === 'object' && 'code' in error
+          ? String((error as { code: unknown }).code)
+          : '';
+      if (code === 'permission-denied' || code === 'not-found') {
+        onDeleted();
+      } else {
+        console.warn('Room doc listener warning:', error);
+      }
+    }
+  );
+}
+
 export async function deleteRoomDoc(roomId: string, inviteCode?: string): Promise<void> {
   const safeRoomId = sanitizeId(roomId);
   const path = `rooms/${safeRoomId}`;
   try {
+    // Best-effort cleanup of messages and members before closing the room doc so everyone is evicted cleanly
+    const [membersSnap, messagesSnap] = await Promise.all([
+      getDocs(query(collection(db, 'rooms', safeRoomId, 'members'), limit(100))).catch(() => null),
+      getDocs(query(collection(db, 'rooms', safeRoomId, 'messages'), limit(100))).catch(() => null),
+    ]);
+    const deletes: Promise<unknown>[] = [];
+    messagesSnap?.docs.forEach((d) => {
+      deletes.push(deleteDoc(d.ref).catch(() => {}));
+    });
+    membersSnap?.docs.forEach((d) => {
+      deletes.push(deleteDoc(d.ref).catch(() => {}));
+    });
+    if (deletes.length > 0) {
+      await Promise.all(deletes);
+    }
     if (inviteCode) {
       await deleteDoc(doc(db, 'roomInvites', sanitizeId(inviteCode.toUpperCase()))).catch(() => {});
     }
@@ -719,43 +851,24 @@ export async function inviteUserToRoomDoc(params: {
   invitee: { uid: string; name: string; handle: string; avatar?: string };
 }): Promise<void> {
   const safeRoomId = sanitizeId(params.room.id);
-  const memberPath = `rooms/${safeRoomId}/members/${params.invitee.uid}`;
+  const notifPath = `users/${params.invitee.uid}/notifications`;
   try {
-    const isOwner = params.room.ownerId === params.inviter.uid;
-    if (isOwner) {
-      await setDoc(doc(db, 'rooms', safeRoomId, 'members', params.invitee.uid), {
-        uid: params.invitee.uid,
-        name: clampString(params.invitee.name, 40) || 'Kullanıcı',
-        handle: sanitizeHandle(params.invitee.handle, params.invitee.name),
-        avatar: sanitizeSafeUrl(params.invitee.avatar, ''),
-        joinedAt: serverTimestamp(),
-      });
-      await updateDoc(doc(db, 'rooms', safeRoomId), {
-        memberIds: arrayUnion(params.invitee.uid),
-        activeCount: Math.max(
-          1,
-          (params.room.memberIds?.includes(params.invitee.uid)
-            ? params.room.activeCount
-            : params.room.activeCount + 1)
-        ),
-        updatedAt: serverTimestamp(),
-      });
-    }
-    const inviteTitle =
-      params.room.privacy === 'private' && !isOwner && params.room.inviteCode
-        ? `${params.inviterProfile.name} seni ${params.room.tag} odasına davet etti (Kod: ${params.room.inviteCode})`
-        : `${params.inviterProfile.name} seni ${params.room.tag} odasına davet etti`;
+    // Private rooms strictly require entering the invite code; never auto-add the invitee to members/memberIds.
+    const isPrivate = params.room.privacy === 'private';
+    const inviteTitle = isPrivate
+      ? `${params.inviterProfile.name} seni ${params.room.tag} özel odasına davet etti. Katılmak için oda kodunu gir.`
+      : `${params.inviterProfile.name} seni ${params.room.tag} odasına davet etti`;
     await createNotificationDoc(params.invitee.uid, {
       id: `inv-${safeRoomId}-${Date.now()}`,
       fromUid: params.inviter.uid,
       title: inviteTitle,
       type: 'invite',
       avatar: sanitizeSafeUrl(params.inviterProfile.avatar, ''),
-      targetRoute: params.room.privacy === 'private' && !isOwner ? 'rooms' : 'room-thread',
+      targetRoute: isPrivate ? 'rooms' : 'room-thread',
       targetId: safeRoomId,
     });
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, memberPath);
+    handleFirestoreError(error, OperationType.WRITE, notifPath);
   }
 }
 
@@ -1969,3 +2082,67 @@ export async function markAllNotificationsReadDoc(
 ): Promise<void> {
   await Promise.all(unreadIds.slice(0, 30).map((id) => markNotificationReadDoc(uid, id)));
 }
+
+export async function deleteNotificationDoc(uid: string, notifId: string): Promise<void> {
+  const safeId = sanitizeId(notifId);
+  await deleteDoc(doc(db, 'users', uid, 'notifications', safeId));
+}
+
+export async function clearAllNotificationsDoc(
+  uid: string,
+  notifIds: string[]
+): Promise<void> {
+  const uniqueIds = Array.from(new Set(notifIds)).slice(0, 100);
+  await Promise.all(
+    uniqueIds.map((id) =>
+      deleteDoc(doc(db, 'users', uid, 'notifications', sanitizeId(id))).catch(() => {})
+    )
+  );
+}
+
+export async function setUserBlockDoc(
+  blockerUid: string,
+  targetUid: string,
+  blocked: boolean
+): Promise<void> {
+  if (!blockerUid || !targetUid || blockerUid === targetUid) return;
+  const safeTarget = sanitizeId(targetUid);
+  const safeBlocker = sanitizeId(blockerUid);
+  const ref = doc(db, 'users', safeTarget, 'blockedBy', safeBlocker);
+  if (blocked) {
+    await setDoc(ref, {
+      blockerId: safeBlocker,
+      blockedId: safeTarget,
+      createdAt: serverTimestamp(),
+    });
+  } else {
+    await deleteDoc(ref);
+  }
+}
+
+export function subscribeBlockedByMe(
+  myUid: string,
+  onData: (blockerUids: string[]) => void
+): () => void {
+  const q = query(
+    collection(db, 'users', myUid, 'blockedBy'),
+    where('blockedId', '==', myUid),
+    limit(100)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const ids = snapshot.docs
+        .map((d) => {
+          const data = d.data() as Record<string, unknown>;
+          return typeof data.blockerId === 'string' ? data.blockerId : d.id;
+        })
+        .filter(Boolean);
+      onData(ids);
+    },
+    (error) => {
+      console.warn('BlockedBy listener warning:', error);
+    }
+  );
+}
+

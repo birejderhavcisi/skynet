@@ -12,60 +12,83 @@ const DEFAULT_WAVE_BARS = [10, 18, 24, 14, 22, 26, 16, 20, 24, 12, 19, 24, 14, 1
 const BAR_COUNT = DEFAULT_WAVE_BARS.length;
 const waveformCache = new Map<string, number[]>();
 
-async function decodeWaveformBars(audioData: string): Promise<number[] | null> {
-  if (waveformCache.has(audioData)) {
-    return waveformCache.get(audioData) ?? null;
-  }
+let sharedDecodeCtx: AudioContext | null = null;
+let decodeQueue: Promise<void> = Promise.resolve();
+
+function getSharedDecodeCtx(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  if (sharedDecodeCtx && sharedDecodeCtx.state !== 'closed') return sharedDecodeCtx;
   const AudioCtx =
-    typeof window !== 'undefined'
-      ? window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-      : undefined;
+    window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!AudioCtx) return null;
-
-  let ctx: AudioContext | null = null;
   try {
-    const res = await fetch(audioData);
-    const buffer = await res.arrayBuffer();
-    ctx = new AudioCtx();
-    const audioBuffer = await ctx.decodeAudioData(buffer.slice(0));
-    const channelData = audioBuffer.getChannelData(0);
-    if (!channelData || channelData.length === 0) return null;
-
-    const blockSize = Math.max(1, Math.floor(channelData.length / BAR_COUNT));
-    const rawPeaks: number[] = [];
-    let maxPeak = 0.001;
-    for (let i = 0; i < BAR_COUNT; i += 1) {
-      const start = i * blockSize;
-      const end = Math.min(channelData.length, start + blockSize);
-      let sum = 0;
-      let count = 0;
-      for (let j = start; j < end; j += 1) {
-        const val = Math.abs(channelData[j]);
-        sum += val * val;
-        count += 1;
-      }
-      const rms = count > 0 ? Math.sqrt(sum / count) : 0;
-      rawPeaks.push(rms);
-      if (rms > maxPeak) maxPeak = rms;
-    }
-
-    const bars = rawPeaks.map((p) => {
-      const normalized = Math.min(1, p / maxPeak);
-      return Math.round(6 + normalized * 20);
-    });
-    waveformCache.set(audioData, bars);
-    if (waveformCache.size > 60) {
-      const oldestKey = waveformCache.keys().next().value;
-      if (oldestKey) waveformCache.delete(oldestKey);
-    }
-    return bars;
+    sharedDecodeCtx = new AudioCtx();
+    return sharedDecodeCtx;
   } catch {
     return null;
-  } finally {
-    if (ctx) {
-      void ctx.close().catch(() => {});
-    }
   }
+}
+
+function decodeWaveformBars(audioData: string): Promise<number[] | null> {
+  if (waveformCache.has(audioData)) {
+    return Promise.resolve(waveformCache.get(audioData) ?? null);
+  }
+  return new Promise((resolve) => {
+    decodeQueue = decodeQueue
+      .then(async () => {
+        if (waveformCache.has(audioData)) {
+          resolve(waveformCache.get(audioData) ?? null);
+          return;
+        }
+        const ctx = getSharedDecodeCtx();
+        if (!ctx) {
+          resolve(null);
+          return;
+        }
+        try {
+          const res = await fetch(audioData);
+          const buffer = await res.arrayBuffer();
+          const audioBuffer = await ctx.decodeAudioData(buffer.slice(0));
+          const channelData = audioBuffer.getChannelData(0);
+          if (!channelData || channelData.length === 0) {
+            resolve(null);
+            return;
+          }
+
+          const blockSize = Math.max(1, Math.floor(channelData.length / BAR_COUNT));
+          const rawPeaks: number[] = [];
+          let maxPeak = 0.001;
+          for (let i = 0; i < BAR_COUNT; i += 1) {
+            const start = i * blockSize;
+            const end = Math.min(channelData.length, start + blockSize);
+            let sum = 0;
+            let count = 0;
+            for (let j = start; j < end; j += 1) {
+              const val = Math.abs(channelData[j]);
+              sum += val * val;
+              count += 1;
+            }
+            const rms = count > 0 ? Math.sqrt(sum / count) : 0;
+            rawPeaks.push(rms);
+            if (rms > maxPeak) maxPeak = rms;
+          }
+
+          const bars = rawPeaks.map((p) => {
+            const normalized = Math.min(1, p / maxPeak);
+            return Math.round(6 + normalized * 20);
+          });
+          waveformCache.set(audioData, bars);
+          if (waveformCache.size > 60) {
+            const oldestKey = waveformCache.keys().next().value;
+            if (oldestKey) waveformCache.delete(oldestKey);
+          }
+          resolve(bars);
+        } catch {
+          resolve(null);
+        }
+      })
+      .catch(() => resolve(null));
+  });
 }
 
 // Ensure only one voice message plays at a time across the app

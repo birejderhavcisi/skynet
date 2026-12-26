@@ -19,7 +19,7 @@ export function JoinRoomView({
   onJoin,
 }: JoinRoomViewProps) {
   const isPrivate = room.privacy === 'private';
-  const [username, setUsername] = useState(profile.handle || '@kullanici');
+  const permanentHandle = profile.handle || '@kullanici';
   const [roomCode, setRoomCode] = useState(isPrivate ? '' : room.tag);
   const [codeError, setCodeError] = useState<string | null>(null);
 
@@ -35,7 +35,7 @@ export function JoinRoomView({
       return;
     }
     setCodeError(null);
-    onJoin(room.id, username.trim() || profile.handle || '@kullanici', cleanedCode);
+    onJoin(room.id, permanentHandle, cleanedCode);
   };
 
   return (
@@ -99,15 +99,16 @@ export function JoinRoomView({
 
             <div className="flex flex-col gap-4">
               <label className="flex flex-col gap-1.5">
-                <span className="text-[12px] text-on-surface-variant">
-                  Kullanıcı Adı
+                <span className="text-[12px] text-on-surface-variant inline-flex items-center gap-1.5">
+                  <Lock className="w-3 h-3" />
+                  <span>Kullanıcı Adı (sabit)</span>
                 </span>
                 <input
                   type="text"
-                  required
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  className="w-full rounded-[16px] bg-surface-elevated border border-outline-variant px-4 py-3 text-[14px] text-white focus:outline-none focus:border-primary"
+                  readOnly
+                  disabled
+                  value={permanentHandle}
+                  className="w-full rounded-[16px] bg-surface-elevated/60 border border-outline-variant/60 px-4 py-3 text-[14px] text-on-surface-variant cursor-not-allowed"
                 />
               </label>
 

@@ -10,6 +10,8 @@ interface RoomsViewProps {
   notifications: AppNotification[];
   onMarkAllNotificationsRead: () => void;
   onMarkNotificationRead?: (id: string) => void;
+  onDeleteNotification?: (id: string) => void;
+  onClearAllNotifications?: () => void;
   onOpenNotification?: (item: AppNotification) => void;
   onNavigate: (route: RouteName, targetId?: string) => void;
   onOpenCreateRoom: () => void;
@@ -24,6 +26,8 @@ export function RoomsView({
   notifications,
   onMarkAllNotificationsRead,
   onMarkNotificationRead,
+  onDeleteNotification,
+  onClearAllNotifications,
   onOpenNotification,
   onNavigate,
   onOpenCreateRoom,
@@ -61,6 +65,8 @@ export function RoomsView({
         notifications={notifications}
         onMarkAllRead={onMarkAllNotificationsRead}
         onMarkNotificationRead={onMarkNotificationRead}
+        onDeleteNotification={onDeleteNotification}
+        onClearAllNotifications={onClearAllNotifications}
         onOpenNotification={onOpenNotification}
         onNavigate={onNavigate}
         pageTitle="Odalar"

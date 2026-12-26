@@ -4,7 +4,6 @@ import {
   reauthenticateWithCredential,
   updatePassword,
 } from 'firebase/auth';
-import { ASSETS } from './data/seed';
 import type {
   ActiveSession,
   AppNotification,
@@ -39,10 +38,12 @@ import {
 } from './lib/callSignaling';
 import {
   TYPING_TTL_MS,
+  clearAllNotificationsDoc,
   createNotificationDoc,
   createRoomDoc,
   deleteDeviceSession,
   deleteDmMessageDoc,
+  deleteNotificationDoc,
   deleteRoomDoc,
   deleteRoomMessageDoc,
   deleteStoryDoc,
@@ -56,6 +57,7 @@ import {
   hideDmMessageForMeDoc,
   hideRoomMessageForMeDoc,
   inviteUserToRoomDoc,
+  isLegacyDefaultAvatar,
   isUserEffectivelyOnline,
   joinRoomByInviteCode,
   joinRoomDoc,
@@ -76,6 +78,8 @@ import {
   sendRoomMessageDoc,
   setDmTypingStatus,
   setRoomTypingStatus,
+  setUserBlockDoc,
+  subscribeBlockedByMe,
   subscribeDeviceSessions,
   subscribeDmMessages,
   subscribeDmTyping,
@@ -85,6 +89,7 @@ import {
   subscribePublicRooms,
   subscribePublicStories,
   subscribePublicUsersPresence,
+  subscribeRoomDoc,
   subscribeRoomMessages,
   subscribeRoomTyping,
   updateRoomMetaDoc,
@@ -111,6 +116,7 @@ import {
   showBrowserNotification,
   type NotificationPermissionState,
 } from './utils/notifications';
+import { startIncomingRingtone } from './utils/ringtone';
 import { ActiveChatView } from './views/ActiveChatView';
 import { AuthView } from './views/AuthView';
 import { CallView, type CallEndMeta } from './views/CallView';
@@ -180,6 +186,7 @@ export default function App() {
   const [dmMessages, setDmMessages] = useState<Record<string, ChatMessage[]>>({});
   const [roomMessages, setRoomMessages] = useState<Record<string, ChatMessage[]>>({});
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [blockedByUsers, setBlockedByUsers] = useState<string[]>([]);
   const [activeSessions, setActiveSessions] = useState<ActiveSession[]>([]);
   const [unreadByThread, setUnreadByThread] = useState<Record<string, number>>({});
   const [unreadByRoom, setUnreadByRoom] = useState<Record<string, number>>({});
@@ -235,6 +242,8 @@ export default function App() {
   notificationsEnabledRef.current = profile.notificationsEnabled;
   const blockedUsersRef = useRef<string[]>(profile.blockedUsers);
   blockedUsersRef.current = profile.blockedUsers;
+  const blockedByUsersRef = useRef<string[]>(blockedByUsers);
+  blockedByUsersRef.current = blockedByUsers;
   const mutedChatsRef = useRef<string[]>(profile.mutedChats ?? []);
   mutedChatsRef.current = profile.mutedChats ?? [];
   const mutedRoomsRef = useRef<string[]>(profile.mutedRooms ?? []);
@@ -303,6 +312,7 @@ export default function App() {
       setDmMessages({});
       setRoomMessages({});
       setNotifications([]);
+      setBlockedByUsers([]);
       setActiveSessions([]);
       setUnreadByThread({});
       setUnreadByRoom({});
@@ -328,7 +338,12 @@ export default function App() {
     setRoute((prev) => (prev === 'auth' ? 'home' : prev));
     let cachedAvatar = '';
     try {
-      cachedAvatar = window.localStorage.getItem(`skynet_avatar_${uid}`) || '';
+      const storedAvatar = window.localStorage.getItem(`skynet_avatar_${uid}`) || '';
+      if (isLegacyDefaultAvatar(storedAvatar)) {
+        window.localStorage.removeItem(`skynet_avatar_${uid}`);
+      } else {
+        cachedAvatar = storedAvatar;
+      }
       const savedSeen = window.localStorage.getItem(`skynet_seen_stories_${uid}`);
       if (savedSeen) {
         const parsed = JSON.parse(savedSeen);
@@ -354,16 +369,20 @@ export default function App() {
           avatar: cachedAvatar || user.photoURL || '',
         });
         if (cancelled) return;
+        const rawHydratedAvatar = hydrated.profile.avatar || '';
+        const cleanHydratedAvatar = isLegacyDefaultAvatar(rawHydratedAvatar)
+          ? ''
+          : rawHydratedAvatar;
         const resolvedAvatar =
-          hydrated.profile.avatar && hydrated.profile.avatar !== ASSETS.arnova
-            ? hydrated.profile.avatar
-            : cachedAvatar || user.photoURL || hydrated.profile.avatar || '';
-        if (resolvedAvatar) {
-          try {
+          cleanHydratedAvatar || cachedAvatar || user.photoURL || '';
+        try {
+          if (resolvedAvatar) {
             window.localStorage.setItem(`skynet_avatar_${uid}`, resolvedAvatar);
-          } catch {
-            // ignore quota errors
+          } else {
+            window.localStorage.removeItem(`skynet_avatar_${uid}`);
           }
+        } catch {
+          // ignore quota errors
         }
         setProfile((prev) => ({
           ...prev,
@@ -445,7 +464,10 @@ export default function App() {
               ) {
                 seenNotifIdsRef.current?.add(notifId);
                 const sender = cloudUserMapRef.current.get(r.lastSenderId);
-                if (!isPeerBlocked(blockedUsersRef.current, r.lastSenderId, sender?.handle)) {
+                if (
+                  !isPeerBlocked(blockedUsersRef.current, r.lastSenderId, sender?.handle) &&
+                  !blockedByUsersRef.current.includes(r.lastSenderId)
+                ) {
                   const title = `${r.tag}: ${r.lastActivity || 'Yeni mesaj'}`;
                   setBannerNotification({
                     id: notifId,
@@ -464,7 +486,15 @@ export default function App() {
                   } catch {
                     // ignore
                   }
-                  void showBrowserNotification(r.tag, r.lastActivity || 'Yeni mesaj', r.id);
+                  void showBrowserNotification({
+                    title: `${r.tag} · SkyNet`,
+                    body: r.lastActivity || 'Yeni oda mesajı',
+                    tag: r.id,
+                    icon: sender?.avatar,
+                    kind: 'room',
+                    targetRoute: 'room-thread',
+                    targetId: r.id,
+                  });
                 }
               }
             }
@@ -501,21 +531,41 @@ export default function App() {
     return subscribeIncomingCalls(uid, (calls) => {
       const next = calls.find((c) => {
         const caller = cloudUserMapRef.current.get(c.callerId);
-        return !isPeerBlocked(blockedUsersRef.current, c.callerId, caller?.handle);
+        return (
+          !isPeerBlocked(blockedUsersRef.current, c.callerId, caller?.handle) &&
+          !blockedByUsersRef.current.includes(c.callerId)
+        );
       });
       setIncomingCall((prev) => {
         if (next && (!prev || prev.id !== next.id)) {
-          playNotificationChime();
-          try {
-            navigator.vibrate?.([150, 80, 150, 80, 150]);
-          } catch {
-            // ignore
+          if (document.visibilityState !== 'visible' && notificationsEnabledRef.current) {
+            const caller = cloudUserMapRef.current.get(next.callerId);
+            void showBrowserNotification({
+              title: next.callerName || caller?.name || 'Gelen Arama',
+              body:
+                next.mode === 'video'
+                  ? 'Görüntülü arama geliyor…'
+                  : 'Sesli arama geliyor…',
+              tag: next.id,
+              icon: caller?.avatar || next.callerAvatar,
+              kind: 'call',
+              requireInteraction: true,
+            });
           }
         }
         return next ?? null;
       });
     });
   }, [authReady, uid]);
+
+  // Play pleasant looping ringtone while an incoming call is waiting to be answered
+  useEffect(() => {
+    if (!incomingCall || route === 'call') return;
+    const handle = startIncomingRingtone();
+    return () => {
+      handle.stop();
+    };
+  }, [incomingCall, route]);
 
   // Live bidirectional DM threads (both participants immediately see every thread)
   useEffect(() => {
@@ -538,7 +588,10 @@ export default function App() {
             t.lastMessage
           ) {
             const peer = cloudUserMapRef.current.get(t.peerUid);
-            if (isPeerBlocked(blockedUsersRef.current, t.peerUid, peer?.handle)) {
+            if (
+              isPeerBlocked(blockedUsersRef.current, t.peerUid, peer?.handle) ||
+              blockedByUsersRef.current.includes(t.peerUid)
+            ) {
               prevStamps.set(t.id, msgMs);
               return;
             }
@@ -582,7 +635,15 @@ export default function App() {
                   } catch {
                     // Ignore unsupported vibrate
                   }
-                  void showBrowserNotification(peerName, t.lastMessage, t.id);
+                  void showBrowserNotification({
+                    title: peerName,
+                    body: t.lastMessage,
+                    tag: t.id,
+                    icon: peer?.avatar,
+                    kind: 'dm',
+                    targetRoute: 'chat-thread',
+                    targetId: t.id,
+                  });
                 }
               }
             }
@@ -617,7 +678,11 @@ export default function App() {
           seenNotifIdsRef.current?.add(n.id);
           if (!n.unread || !notificationsEnabledRef.current) return;
           const sender = n.fromUid ? cloudUserMapRef.current.get(n.fromUid) : undefined;
-          if (n.fromUid && isPeerBlocked(blockedUsersRef.current, n.fromUid, sender?.handle)) {
+          if (
+            n.fromUid &&
+            (isPeerBlocked(blockedUsersRef.current, n.fromUid, sender?.handle) ||
+              blockedByUsersRef.current.includes(n.fromUid))
+          ) {
             return;
           }
           if (n.type === 'dm' && n.targetId && mutedChatsRef.current.includes(n.targetId)) {
@@ -639,12 +704,35 @@ export default function App() {
           if (!shouldEmitBanner(`${n.type}|${n.targetId || n.id}`, 12000)) return;
           setBannerNotification({ ...n, avatar: sender?.avatar || n.avatar });
           playNotificationChime();
-          void showBrowserNotification('SkyNet', n.title, n.targetId || n.id);
+          void showBrowserNotification({
+            title: n.type === 'invite' ? 'Oda Daveti · SkyNet' : 'SkyNet',
+            body: n.title,
+            tag: n.targetId || n.id,
+            icon: sender?.avatar || n.avatar,
+            kind: n.type === 'dm' ? 'dm' : n.type === 'room' ? 'room' : 'invite',
+            targetRoute:
+              n.targetRoute === 'chat-thread' ||
+              n.targetRoute === 'room-thread' ||
+              n.targetRoute === 'chats' ||
+              n.targetRoute === 'rooms'
+                ? n.targetRoute
+                : 'home',
+            targetId: n.targetId,
+          });
         });
       }
       setNotifications(items);
     });
   }, [authReady, uid, shouldEmitBanner]);
+
+  // Live list of users who blocked me (masks their avatar/online/stories and stops calls/messages)
+  useEffect(() => {
+    if (!authReady || !uid) {
+      setBlockedByUsers([]);
+      return;
+    }
+    return subscribeBlockedByMe(uid, setBlockedByUsers);
+  }, [authReady, uid]);
 
   // Presence & session heartbeat
   useEffect(() => {
@@ -749,12 +837,109 @@ export default function App() {
     pollModalOpen,
   ]);
 
-  // Live room messages & typing
+  // Navigate directly to the target chat/room when clicking a browser or PWA notification
+  useEffect(() => {
+    if (!authReady || !uid) return;
+    const allowedRoutes: RouteName[] = ['chat-thread', 'room-thread', 'chats', 'rooms', 'home'];
+    const handleNotifTarget = (targetRoute?: string, targetId?: string) => {
+      if (!targetRoute || !allowedRoutes.includes(targetRoute as RouteName)) return;
+      const r = targetRoute as RouteName;
+      if (r === 'chat-thread' && targetId) {
+        setActiveChatId(targetId);
+        setRoute('chat-thread');
+      } else if (r === 'room-thread' && targetId) {
+        setActiveRoomId(targetId);
+        setRoute('room-thread');
+      } else {
+        setRoute(r);
+      }
+      window.scrollTo({ top: 0 });
+    };
+
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const openRoute = params.get('open');
+      const openId = params.get('id') || undefined;
+      if (openRoute) {
+        handleNotifTarget(openRoute, openId);
+        params.delete('open');
+        params.delete('id');
+        const nextQuery = params.toString();
+        window.history.replaceState(
+          window.history.state,
+          '',
+          `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash}`
+        );
+      }
+    } catch {
+      // ignore URL parsing errors
+    }
+
+    const onWindowMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      const msg = event.data as { type?: string; data?: { targetRoute?: string; targetId?: string } } | null;
+      if (msg?.type === 'SKYNET_NOTIFICATION_CLICK') {
+        handleNotifTarget(msg.data?.targetRoute, msg.data?.targetId);
+      }
+    };
+    const onSwMessage = (event: MessageEvent) => {
+      const msg = event.data as { type?: string; data?: { targetRoute?: string; targetId?: string } } | null;
+      if (msg?.type === 'SKYNET_NOTIFICATION_CLICK') {
+        handleNotifTarget(msg.data?.targetRoute, msg.data?.targetId);
+      }
+    };
+
+    window.addEventListener('message', onWindowMessage);
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
+    }
+    return () => {
+      window.removeEventListener('message', onWindowMessage);
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', onSwMessage);
+      }
+    };
+  }, [authReady, uid]);
+
+  // Live room messages, typing & deletion watcher (evicts all members immediately if owner deletes room)
   useEffect(() => {
     if (!authReady || !uid || route !== 'room-thread' || !activeRoomId) {
       setActiveRoomTyping([]);
       return;
     }
+    const unsubRoom = subscribeRoomDoc(
+      activeRoomId,
+      uid,
+      (updatedRoom) => {
+        const setter = updatedRoom.privacy === 'private' ? setPrivateRooms : setRemoteRooms;
+        setter((prev) =>
+          prev.some((r) => r.id === updatedRoom.id)
+            ? prev.map((r) => (r.id === updatedRoom.id ? { ...r, ...updatedRoom } : r))
+            : [updatedRoom, ...prev]
+        );
+      },
+      () => {
+        setRemoteRooms((prev) => prev.filter((r) => r.id !== activeRoomId));
+        setPrivateRooms((prev) => prev.filter((r) => r.id !== activeRoomId));
+        setRoomMessages((prev) => {
+          if (!(activeRoomId in prev)) return prev;
+          const next = { ...prev };
+          delete next[activeRoomId];
+          return next;
+        });
+        setUnreadByRoom((prev) => {
+          if (!(activeRoomId in prev)) return prev;
+          const next = { ...prev };
+          delete next[activeRoomId];
+          return next;
+        });
+        setActiveRoomTyping([]);
+        if (routeRef.current === 'room-thread' && activeRoomIdRef.current === activeRoomId) {
+          setRoute('rooms');
+          showToast('Bu oda yönetici tarafından kapatıldı.');
+        }
+      }
+    );
     const unsubMessages = subscribeRoomMessages(
       activeRoomId,
       uid,
@@ -767,11 +952,12 @@ export default function App() {
       setActiveRoomTyping(entries);
     });
     return () => {
+      unsubRoom();
       unsubMessages();
       unsubTyping();
       setActiveRoomTyping([]);
     };
-  }, [authReady, uid, route, activeRoomId, roomMessageLimit]);
+  }, [authReady, uid, route, activeRoomId, roomMessageLimit, showToast]);
 
   // Live DM messages & typing (also subscribes on contact-profile so shared media/docs stay populated)
   useEffect(() => {
@@ -853,10 +1039,17 @@ export default function App() {
   }, [cloudUserRecords]);
   cloudUserMapRef.current = cloudUserMap;
 
+  const isEitherBlocked = useCallback(
+    (peerUid: string, peerHandle?: string) =>
+      isPeerBlocked(profile.blockedUsers, peerUid, peerHandle) ||
+      blockedByUsers.includes(peerUid),
+    [profile.blockedUsers, blockedByUsers]
+  );
+
   const cloudUsers = useMemo<CloudDirectoryUser[]>(
     () =>
       cloudUserRecords
-        .filter((u) => u.uid !== uid)
+        .filter((u) => u.uid !== uid && !isEitherBlocked(u.uid, u.handle))
         .map((u) => {
           const online = isUserEffectivelyOnline(u.isOnline, u.lastSeenMs, u.status, presenceNow);
           return {
@@ -868,13 +1061,17 @@ export default function App() {
             statusLabel: online ? 'Çevrimiçi' : formatLastSeenLabel(u.lastSeenMs, presenceNow),
           };
         }),
-    [cloudUserRecords, uid, presenceNow]
+    [cloudUserRecords, uid, presenceNow, isEitherBlocked]
   );
 
   const liveStories = useMemo<StoryUser[]>(
     () =>
       stories
         .map((s) => {
+          if (!s.isSelf) {
+            const livePeer = cloudUserMap.get(s.slug);
+            if (isEitherBlocked(s.slug, livePeer?.handle)) return null;
+          }
           const activeItems = s.items.filter((item) =>
             isStoryActive(item.createdAtMs ?? 0, presenceNow)
           );
@@ -897,7 +1094,7 @@ export default function App() {
           };
         })
         .filter((s): s is StoryUser => s !== null),
-    [stories, cloudUserMap, profile.name, profile.avatar, user?.photoURL, presenceNow]
+    [stories, cloudUserMap, profile.name, profile.avatar, user?.photoURL, presenceNow, isEitherBlocked]
   );
 
   const rooms = useMemo<Room[]>(() => {
@@ -915,7 +1112,8 @@ export default function App() {
     () =>
       dmThreads.map((t) => {
         const peer = cloudUserMap.get(t.peerUid);
-        const online = peer
+        const masked = isEitherBlocked(t.peerUid, peer?.handle);
+        const online = !masked && peer
           ? isUserEffectivelyOnline(peer.isOnline, peer.lastSeenMs, peer.status, presenceNow)
           : false;
         const readStatus = computeDmReadStatus({
@@ -930,18 +1128,18 @@ export default function App() {
           id: t.id,
           contactSlug: t.peerUid,
           name: peer?.name || 'SkyNet Üyesi',
-          avatar: peer?.avatar || '',
+          avatar: masked ? '' : peer?.avatar || '',
           lastMessage: t.lastMessage || 'Sohbet başlatıldı',
           lastSenderId: t.lastSenderId,
           pinnedMessage: t.pinnedMessage,
           time: t.time,
-          unreadCount: unreadByThread[t.id] ?? 0,
+          unreadCount: masked ? 0 : unreadByThread[t.id] ?? 0,
           online,
           pinned: pinnedChatIds.includes(t.id),
           readStatus,
         };
       }),
-    [dmThreads, cloudUserMap, presenceNow, unreadByThread, pinnedChatIds, uid, profile.readReceiptsEnabled]
+    [dmThreads, cloudUserMap, presenceNow, unreadByThread, pinnedChatIds, uid, profile.readReceiptsEnabled, isEitherBlocked]
   );
 
   const displayProfile = useMemo<ProfileState>(
@@ -965,6 +1163,10 @@ export default function App() {
       if (!user) return;
       if (isPeerBlocked(profile.blockedUsers, person.uid, person.handle)) {
         showToast('Bu kişiyi engelledin. Önce engeli kaldır.');
+        return;
+      }
+      if (blockedByUsers.includes(person.uid)) {
+        showToast('Bu kullanıcıyla iletişim kurulamıyor.');
         return;
       }
       try {
@@ -1046,7 +1248,7 @@ export default function App() {
         showToast('Sohbet başlatılamadı. Tekrar dene.');
       }
     },
-    [user, profile.blockedUsers, profile.name, dmThreads, pushHistoryEntry, showToast]
+    [user, profile.blockedUsers, blockedByUsers, profile.name, dmThreads, pushHistoryEntry, showToast]
   );
 
   const navigate = useCallback(
@@ -1159,55 +1361,59 @@ export default function App() {
     showToast('Tüm bildirimler okundu');
   }, [notifications, user, showToast]);
 
+  const handleDeleteNotification = useCallback(
+    (id: string) => {
+      setNotifications((prev) => prev.filter((n) => n.id !== id));
+      if (user) {
+        void deleteNotificationDoc(user.uid, id).catch(() => {});
+      }
+    },
+    [user]
+  );
+
+  const handleClearAllNotifications = useCallback(() => {
+    const ids = notifications.map((n) => n.id);
+    setNotifications([]);
+    if (user && ids.length > 0) {
+      void clearAllNotificationsDoc(user.uid, ids).catch(() => {});
+    }
+    showToast('Tüm bildirimler silindi');
+  }, [notifications, user, showToast]);
+
   const handleOpenNotification = useCallback(
     (notif: AppNotification) => {
       if (!notif.id.startsWith('skynet-test') && notif.unread) {
         handleMarkNotificationRead(notif.id);
       }
       if (notif.type === 'invite') {
-        const codeMatch = notif.title.match(/\(Kod:\s*([A-Z0-9_-]{4,16})\)/i);
         const roomId = notif.targetId;
         const alreadyJoined = roomId
           ? rooms.some((r) => r.id === roomId && r.joined)
           : false;
-        if (codeMatch?.[1] && !alreadyJoined && user && emailVerified) {
-          void joinRoomByInviteCode(user, profile, codeMatch[1])
-            .then(({ roomId: joinedId, roomTag, room }) => {
-              if (room) {
-                const setter = room.privacy === 'private' ? setPrivateRooms : setRemoteRooms;
-                setter((prev) => [room, ...prev.filter((r) => r.id !== room.id)]);
-              }
-              navigate('room-thread', joinedId);
-              showToast(`${roomTag} odasına katıldın`);
-            })
-            .catch((err) => {
-              const msg =
-                err instanceof Error ? err.message : 'Davet koduyla odaya katılınamadı.';
-              showToast(msg);
-              navigate('rooms');
-            });
+        if (roomId && alreadyJoined) {
+          navigate('room-thread', roomId);
           return;
         }
+        // Private rooms require manually entering the invite code — never auto-join from notification click
         if (roomId && uid) {
-          if (rooms.some((r) => r.id === roomId)) {
-            navigate('room-thread', roomId);
-            return;
-          }
           void fetchRoomById(roomId, uid).then((fetched) => {
-            if (fetched) {
-              const setter = fetched.privacy === 'private' ? setPrivateRooms : setRemoteRooms;
-              setter((prev) => [fetched, ...prev.filter((r) => r.id !== fetched.id)]);
-              navigate('room-thread', fetched.id);
+            if (fetched && fetched.privacy === 'public') {
+              setRemoteRooms((prev) => [fetched, ...prev.filter((r) => r.id !== fetched.id)]);
+              navigate(fetched.joined ? 'room-thread' : 'join-room', fetched.id);
             } else {
-              navigate(notif.targetRoute, notif.targetId);
+              navigate('rooms');
+              showToast("Özel odaya katılmak için 'Kod ile Katıl' bölümüne davet kodunu gir.");
             }
           });
           return;
         }
+        navigate('rooms');
+        showToast("Özel odaya katılmak için 'Kod ile Katıl' bölümüne davet kodunu gir.");
+        return;
       }
       navigate(notif.targetRoute, notif.targetId);
     },
-    [handleMarkNotificationRead, rooms, user, emailVerified, profile, uid, navigate, showToast]
+    [handleMarkNotificationRead, rooms, uid, navigate, showToast]
   );
 
   const handleMarkStorySeen = useCallback(
@@ -1253,6 +1459,10 @@ export default function App() {
   const handleReactStory = useCallback(
     (storyOwner: StoryUser, item: StoryItem, emoji: string) => {
       if (!user) return;
+      if (!storyOwner.isSelf && storyOwner.slug && isEitherBlocked(storyOwner.slug)) {
+        showToast('Bu kullanıcıyla etkileşim kurulamıyor.');
+        return;
+      }
       const { reactions, reactionUsers, myReactions } = toggleUserReaction(
         item.reactionUsers,
         user.uid,
@@ -1306,7 +1516,7 @@ export default function App() {
           showToast('Tepki kaydedilemedi.');
         });
     },
-    [user, profile.name, showToast]
+    [user, profile.name, isEitherBlocked, showToast]
   );
 
   const handlePublishStory = useCallback(
@@ -1402,7 +1612,7 @@ export default function App() {
   );
 
   const handleJoinRoom = useCallback(
-    (roomId: string, username: string, roomCode: string) => {
+    (roomId: string, _username: string, roomCode: string) => {
       const targetRoom = rooms.find((r) => r.id === roomId);
       if (
         targetRoom &&
@@ -1410,11 +1620,6 @@ export default function App() {
       ) {
         showToast('Davet kodu geçersiz.');
         return;
-      }
-      const cleanHandle = username.startsWith('@') ? username : `@${username}`;
-      setProfile((prev) => ({ ...prev, handle: cleanHandle }));
-      if (user) {
-        void saveUserPublicPatch(user.uid, { handle: cleanHandle }).catch(() => {});
       }
       if (targetRoom && user) {
         const optimisticRoom: Room = {
@@ -1429,7 +1634,7 @@ export default function App() {
       }
       navigate('room-thread', roomId);
       if (user && targetRoom) {
-        void joinRoomDoc(user, { ...profile, handle: cleanHandle }, targetRoom, roomCode)
+        void joinRoomDoc(user, profile, targetRoom, roomCode)
           .then(() => {
             showToast('Odaya katıldın');
           })
@@ -1597,6 +1802,13 @@ export default function App() {
     (chatId: string, msg: ChatMessage) => {
       if (!user || msg.sender !== 'me') return;
       const thread = dmThreads.find((t) => t.id === chatId);
+      if (thread?.peerUid) {
+        const peer = cloudUserMapRef.current.get(thread.peerUid);
+        if (isEitherBlocked(thread.peerUid, peer?.handle)) {
+          showToast('Bu kullanıcıya mesaj gönderilemiyor.');
+          return;
+        }
+      }
       // Leave createdAtMs unset until Firestore serverTimestamp resolves so single tick -> gray double -> colored double works without clock skew.
       const optimisticMsg: ChatMessage = { ...msg, createdAtMs: undefined };
       setDmMessages((prev) => ({
@@ -1630,7 +1842,7 @@ export default function App() {
           showToast('Mesaj gönderilemedi. Tekrar dene.');
         });
     },
-    [user, dmThreads, profile.name, showToast]
+    [user, dmThreads, profile.name, isEitherBlocked, showToast]
   );
 
   const handleToggleDmEmojiReaction = useCallback(
@@ -1953,6 +2165,10 @@ export default function App() {
         showToast('Hikaye yanıtı gönderilemedi');
         return;
       }
+      if (isEitherBlocked(storyOwner.slug)) {
+        showToast('Bu kullanıcıya mesaj gönderilemiyor.');
+        return;
+      }
       void (async () => {
         try {
           const threadId = await ensureDmThread(user.uid, storyOwner.slug);
@@ -1981,7 +2197,7 @@ export default function App() {
         }
       })();
     },
-    [user, profile.name, showToast]
+    [user, profile.name, isEitherBlocked, showToast]
   );
 
   const handleSendRoomMessage = useCallback(
@@ -2061,6 +2277,10 @@ export default function App() {
         showToast('Bu kişiyi engelledin. Önce engeli kaldır.');
         return;
       }
+      if (blockedByUsers.includes(contactSlug)) {
+        showToast('Bu kullanıcı aranamıyor.');
+        return;
+      }
       const newCallId = user ? `call-${Date.now()}-${user.uid.slice(0, 6)}` : null;
       setCallMode(mode);
       setActiveContactSlug(contactSlug);
@@ -2093,7 +2313,7 @@ export default function App() {
       pushHistoryEntry(nextEntry);
       setRoute('call');
     },
-    [user, profile.blockedUsers, profile.name, pushHistoryEntry, showToast]
+    [user, profile.blockedUsers, blockedByUsers, profile.name, pushHistoryEntry, showToast]
   );
 
   const handleAcceptIncomingCall = useCallback(() => {
@@ -2175,21 +2395,34 @@ export default function App() {
 
   const handleUpdateProfile = useCallback(
     (patch: Partial<ProfileState>) => {
-      setProfile((prev) => ({ ...prev, ...patch }));
-      if (user && patch.avatar !== undefined) {
+      const { handle: _ignoredHandle, ...safePatch } = patch;
+      void _ignoredHandle;
+      if (safePatch.name !== undefined) {
+        const cleanName = safePatch.name.trim();
+        if (!cleanName) {
+          showToast('İsim boş bırakılamaz.');
+          return;
+        }
+        safePatch.name = cleanName;
+      }
+      setProfile((prev) => ({ ...prev, ...safePatch }));
+      if (user && safePatch.avatar !== undefined) {
         try {
-          window.localStorage.setItem(`skynet_avatar_${user.uid}`, patch.avatar);
+          if (safePatch.avatar) {
+            window.localStorage.setItem(`skynet_avatar_${user.uid}`, safePatch.avatar);
+          } else {
+            window.localStorage.removeItem(`skynet_avatar_${user.uid}`);
+          }
         } catch {
           // ignore storage quota errors
         }
       }
       if (user) {
-        const publicPatch: Partial<Pick<ProfileState, 'name' | 'handle' | 'bio' | 'avatar' | 'status'>> = {};
-        if (patch.name !== undefined) publicPatch.name = patch.name;
-        if (patch.handle !== undefined) publicPatch.handle = patch.handle;
-        if (patch.bio !== undefined) publicPatch.bio = patch.bio;
-        if (patch.avatar !== undefined) publicPatch.avatar = patch.avatar;
-        if (patch.status !== undefined) publicPatch.status = patch.status;
+        const publicPatch: Partial<Pick<ProfileState, 'name' | 'bio' | 'avatar' | 'status'>> = {};
+        if (safePatch.name !== undefined) publicPatch.name = safePatch.name;
+        if (safePatch.bio !== undefined) publicPatch.bio = safePatch.bio;
+        if (safePatch.avatar !== undefined) publicPatch.avatar = safePatch.avatar;
+        if (safePatch.status !== undefined) publicPatch.status = safePatch.status;
         if (Object.keys(publicPatch).length > 0) {
           void saveUserPublicPatch(user.uid, publicPatch).catch(() => {});
         }
@@ -2238,27 +2471,44 @@ export default function App() {
         ? profile.blockedUsers.filter((h) => h !== target)
         : [...profile.blockedUsers, target];
       setProfile((prev) => ({ ...prev, blockedUsers: nextBlocked }));
+      const resolvedPeer =
+        cloudUserMapRef.current.get(target) ??
+        cloudUserRecords.find(
+          (u) => u.handle.toLowerCase() === target.toLowerCase()
+        );
       if (user) {
         void saveUserSettingsPatch(user.uid, { blockedUsers: nextBlocked }).catch(() => {});
+        const targetUid = resolvedPeer?.uid ?? (!target.startsWith('@') ? target : '');
+        if (targetUid && targetUid !== user.uid) {
+          void setUserBlockDoc(user.uid, targetUid, !exists).catch(() => {});
+        }
       }
-      const peer = cloudUserMapRef.current.get(target);
-      const label = peer?.name || target;
+      const label = resolvedPeer?.name || target;
       showToast(exists ? `${label} engeli kaldırıldı` : `${label} engellendi`);
     },
-    [profile.blockedUsers, user, showToast]
+    [profile.blockedUsers, cloudUserRecords, user, showToast]
   );
 
   const handleUnblockUser = useCallback(
     (handleOrUid: string) => {
-      const nextBlocked = profile.blockedUsers.filter((h) => h !== handleOrUid);
+      const target = handleOrUid.trim();
+      const nextBlocked = profile.blockedUsers.filter((h) => h !== target);
       setProfile((prev) => ({ ...prev, blockedUsers: nextBlocked }));
+      const resolvedPeer =
+        cloudUserMapRef.current.get(target) ??
+        cloudUserRecords.find(
+          (u) => u.handle.toLowerCase() === target.toLowerCase()
+        );
       if (user) {
         void saveUserSettingsPatch(user.uid, { blockedUsers: nextBlocked }).catch(() => {});
+        const targetUid = resolvedPeer?.uid ?? (!target.startsWith('@') ? target : '');
+        if (targetUid && targetUid !== user.uid) {
+          void setUserBlockDoc(user.uid, targetUid, false).catch(() => {});
+        }
       }
-      const peer = cloudUserMapRef.current.get(handleOrUid);
-      showToast(`${peer?.name || handleOrUid} engeli kaldırıldı`);
+      showToast(`${resolvedPeer?.name || target} engeli kaldırıldı`);
     },
-    [profile.blockedUsers, user, showToast]
+    [profile.blockedUsers, cloudUserRecords, user, showToast]
   );
 
   const handleEndSession = useCallback(
@@ -2288,11 +2538,13 @@ export default function App() {
     setNotificationPermission(result);
     if (result === 'granted') {
       showToast('Tarayıcı bildirim izni verildi');
-      void showBrowserNotification(
-        'SkyNet',
-        'Bildirimler başarıyla açıldı!',
-        'skynet-welcome'
-      );
+      void showBrowserNotification({
+        title: 'SkyNet Bildirimleri Açık',
+        body: 'Yeni mesaj, oda ve aramalardan anında haberdar olacaksın.',
+        tag: 'welcome',
+        kind: 'system',
+        targetRoute: 'chats',
+      });
     } else if (result === 'denied') {
       showToast('Bildirim izni tarayıcıdan engellenmiş');
     }
@@ -2315,18 +2567,21 @@ export default function App() {
       // Ignore unsupported vibrate
     }
     if (notificationPermission === 'granted') {
-      void showBrowserNotification(
-        'SkyNet Test Bildirimi',
-        'Gerçek zamanlı bildirimlerin çalışıyor!',
-        testId
-      );
+      void showBrowserNotification({
+        title: 'SkyNet · Bildirim Önizlemesi',
+        body: 'Mesajlar, oda davetleri ve aramalar bu şekilde temiz ve gruplanmış görünecek.',
+        tag: 'preview',
+        icon: profile.avatar || undefined,
+        kind: 'invite',
+        targetRoute: 'chats',
+      });
       showToast('Test bildirimi gönderildi');
     } else if (notificationPermission === 'default') {
       void handleRequestNotificationPermission();
     } else {
       showToast('Uygulama içi test bildirimi gösterildi');
     }
-  }, [notificationPermission, handleRequestNotificationPermission, showToast]);
+  }, [notificationPermission, handleRequestNotificationPermission, showToast, profile.avatar]);
 
   const handleGoogleLogin = useCallback(async () => {
     const signedIn = await signInWithGoogle();
@@ -2352,8 +2607,8 @@ export default function App() {
   );
 
   const handleEmailSignUp = useCallback(
-    async (name: string, email: string, password: string) => {
-      const created = await signUpWithEmail(name, email, password);
+    async (name: string, email: string, password: string, username?: string) => {
+      const created = await signUpWithEmail(name, email, password, username);
       if (created) {
         showToast('Doğrulama postası gönderildi.');
       }
@@ -2419,8 +2674,9 @@ export default function App() {
 
   const activeContact = useMemo<ContactProfile>(() => {
     const peer = cloudUserMap.get(activeContactSlug);
+    const masked = isEitherBlocked(activeContactSlug, peer?.handle);
     if (peer) {
-      const online = isUserEffectivelyOnline(
+      const online = !masked && isUserEffectivelyOnline(
         peer.isOnline,
         peer.lastSeenMs,
         peer.status,
@@ -2430,10 +2686,14 @@ export default function App() {
         slug: peer.uid,
         name: peer.name,
         handle: peer.handle,
-        avatar: peer.avatar,
-        bio: peer.bio || 'SkyNet üyesi',
+        avatar: masked ? '' : peer.avatar,
+        bio: masked ? '' : peer.bio || 'SkyNet üyesi',
         online,
-        statusText: online ? 'Çevrimiçi' : formatLastSeenLabel(peer.lastSeenMs, presenceNow),
+        statusText: masked
+          ? ''
+          : online
+            ? 'Çevrimiçi'
+            : formatLastSeenLabel(peer.lastSeenMs, presenceNow),
       };
     }
     const matchingChat = displayChats.find((c) => c.contactSlug === activeContactSlug);
@@ -2441,12 +2701,12 @@ export default function App() {
       slug: activeContactSlug || 'member',
       name: matchingChat?.name || 'SkyNet Üyesi',
       handle: matchingChat ? `@${matchingChat.name.toLowerCase().replace(/\s+/g, '')}` : '@skynet',
-      avatar: matchingChat?.avatar || '',
-      bio: 'SkyNet üyesi',
-      online: Boolean(matchingChat?.online),
-      statusText: matchingChat?.online ? 'Çevrimiçi' : 'Çevrimdışı',
+      avatar: masked ? '' : matchingChat?.avatar || '',
+      bio: masked ? '' : 'SkyNet üyesi',
+      online: !masked && Boolean(matchingChat?.online),
+      statusText: masked ? '' : matchingChat?.online ? 'Çevrimiçi' : 'Çevrimdışı',
     };
-  }, [cloudUserMap, activeContactSlug, presenceNow, displayChats]);
+  }, [cloudUserMap, activeContactSlug, presenceNow, displayChats, isEitherBlocked]);
 
   const visibleNotifications = useMemo(() => {
     if (!profile.notificationsEnabled) return [];
@@ -2455,7 +2715,7 @@ export default function App() {
         if (!profile.roomInvitesEnabled && n.type === 'invite') return false;
         if (n.fromUid) {
           const sender = cloudUserMap.get(n.fromUid);
-          if (isPeerBlocked(profile.blockedUsers, n.fromUid, sender?.handle)) return false;
+          if (isEitherBlocked(n.fromUid, sender?.handle)) return false;
         }
         return true;
       })
@@ -2467,7 +2727,7 @@ export default function App() {
     notifications,
     profile.notificationsEnabled,
     profile.roomInvitesEnabled,
-    profile.blockedUsers,
+    isEitherBlocked,
     cloudUserMap,
   ]);
 
@@ -2550,6 +2810,13 @@ export default function App() {
       }
     },
     [navigate]
+  );
+
+  const handleStoryView = useCallback(
+    (storyId: string) => {
+      if (uid) void markStoryViewedDoc(storyId, uid);
+    },
+    [uid]
   );
 
   // Loading splash while Firebase Auth resolves
@@ -2644,6 +2911,8 @@ export default function App() {
             notifications={visibleNotifications}
             onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
             onMarkNotificationRead={handleMarkNotificationRead}
+            onDeleteNotification={handleDeleteNotification}
+            onClearAllNotifications={handleClearAllNotifications}
             onOpenNotification={handleOpenNotification}
             onNavigate={navigate}
             onOpenNewChat={() => setNewChatOpen(true)}
@@ -2660,6 +2929,8 @@ export default function App() {
             notifications={visibleNotifications}
             onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
             onMarkNotificationRead={handleMarkNotificationRead}
+            onDeleteNotification={handleDeleteNotification}
+            onClearAllNotifications={handleClearAllNotifications}
             onOpenNotification={handleOpenNotification}
             onNavigate={navigate}
             onOpenCreateRoom={() => setCreateRoomOpen(true)}
@@ -2681,6 +2952,8 @@ export default function App() {
             notifications={visibleNotifications}
             onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
             onMarkNotificationRead={handleMarkNotificationRead}
+            onDeleteNotification={handleDeleteNotification}
+            onClearAllNotifications={handleClearAllNotifications}
             onOpenNotification={handleOpenNotification}
             onNavigate={navigate}
             onOpenCreateRoom={() => setCreateRoomOpen(true)}
@@ -2697,6 +2970,8 @@ export default function App() {
               notifications={visibleNotifications}
               onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
               onMarkNotificationRead={handleMarkNotificationRead}
+              onDeleteNotification={handleDeleteNotification}
+              onClearAllNotifications={handleClearAllNotifications}
               onOpenNotification={handleOpenNotification}
               onNavigate={navigate}
               onOpenNewChat={() => setNewChatOpen(true)}
@@ -2788,6 +3063,8 @@ export default function App() {
             notifications={visibleNotifications}
             onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
             onMarkNotificationRead={handleMarkNotificationRead}
+            onDeleteNotification={handleDeleteNotification}
+            onClearAllNotifications={handleClearAllNotifications}
             onOpenNotification={handleOpenNotification}
             onNavigate={navigate}
             onOpenCreateRoom={() => setCreateRoomOpen(true)}
@@ -2857,6 +3134,8 @@ export default function App() {
             notifications={visibleNotifications}
             onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
             onMarkNotificationRead={handleMarkNotificationRead}
+            onDeleteNotification={handleDeleteNotification}
+            onClearAllNotifications={handleClearAllNotifications}
             onOpenNotification={handleOpenNotification}
             onNavigate={navigate}
             onUpdateProfile={handleUpdateProfile}
@@ -2887,6 +3166,8 @@ export default function App() {
             notifications={visibleNotifications}
             onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
             onMarkNotificationRead={handleMarkNotificationRead}
+            onDeleteNotification={handleDeleteNotification}
+            onClearAllNotifications={handleClearAllNotifications}
             onOpenNotification={handleOpenNotification}
             onNavigate={navigate}
             onOpenStory={(index) => {
@@ -2954,9 +3235,7 @@ export default function App() {
             setStoryViewerItemIdx(0);
           }}
           onMarkSeen={handleMarkStorySeen}
-          onStoryView={(storyId) => {
-            if (uid) void markStoryViewedDoc(storyId, uid);
-          }}
+          onStoryView={handleStoryView}
           onOpenProfile={handleOpenProfileFromStory}
           onReplyStory={handleReplyStory}
           onReactStory={handleReactStory}

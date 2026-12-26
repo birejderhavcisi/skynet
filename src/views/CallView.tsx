@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  Camera,
-  CameraOff,
   Mic,
   MicOff,
   PhoneOff,
   RefreshCw,
+  Video,
+  VideoOff,
+  Volume1,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -21,6 +22,7 @@ import {
   updateCallSessionDoc,
   type CallSdpPayload,
 } from '../lib/callSignaling';
+import { startOutgoingRingback } from '../utils/ringtone';
 
 export interface CallEndMeta {
   callId: string | null;
@@ -61,7 +63,10 @@ export function CallView({
   );
   const [muted, setMuted] = useState(false);
   const [speaker, setSpeaker] = useState(true);
+  const [outputRouteMode, setOutputRouteMode] = useState<'speaker' | 'earpiece' | 'muted'>('speaker');
   const [videoEnabled, setVideoEnabled] = useState(mode === 'video');
+  const [remoteVideoEnabled, setRemoteVideoEnabled] = useState(mode === 'video');
+  const [pipSwapped, setPipSwapped] = useState(false);
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const [hasRemoteVideo, setHasRemoteVideo] = useState(false);
   const [hasLocalVideo, setHasLocalVideo] = useState(false);
@@ -69,11 +74,20 @@ export function CallView({
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
 
   const pcRef = useRef<RTCPeerConnection | null>(null);
+  const dataChannelRef = useRef<RTCDataChannel | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const remoteStreamRef = useRef<MediaStream | null>(null);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
+  const audioBoostCtxRef = useRef<AudioContext | null>(null);
+  const audioBoostGainRef = useRef<GainNode | null>(null);
+  const audioBoostSourceIdRef = useRef<string | null>(null);
+  const isMobileRef = useRef<boolean>(
+    typeof navigator !== 'undefined' &&
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')
+  );
+  const earpieceFallbackNotifiedRef = useRef(false);
   const activeCallIdRef = useRef<string | null>(propCallId ?? null);
   const callDocCreatedRef = useRef(!isCaller && Boolean(propCallId));
   const localIceQueueRef = useRef<RTCIceCandidateInit[]>([]);
@@ -97,10 +111,23 @@ export function CallView({
   const initialOfferRef = useRef(initialOffer ?? null);
   const speakerRef = useRef(speaker);
   speakerRef.current = speaker;
+  const videoEnabledRef = useRef(videoEnabled);
+  videoEnabledRef.current = videoEnabled;
   const onEndCallRef = useRef(onEndCall);
   onEndCallRef.current = onEndCall;
   const onShowToastRef = useRef(onShowToast);
   onShowToastRef.current = onShowToast;
+
+  const sendMetaState = (payload: { videoEnabled?: boolean }) => {
+    const ch = dataChannelRef.current;
+    if (ch && ch.readyState === 'open') {
+      try {
+        ch.send(JSON.stringify(payload));
+      } catch {
+        // ignore closed channel
+      }
+    }
+  };
 
   const endCallLocally = (
     reason: string,
@@ -136,14 +163,157 @@ export function CallView({
     });
   };
 
-  const tryPlayRemoteAudio = () => {
-    const audioEl = remoteAudioRef.current;
-    if (!audioEl) return;
-    if (remoteStreamRef.current && audioEl.srcObject !== remoteStreamRef.current) {
-      audioEl.srcObject = remoteStreamRef.current;
+  const findAudioOutputDevices = async (): Promise<{
+    speakerId?: string;
+    earpieceId?: string;
+  }> => {
+    if (!navigator.mediaDevices?.enumerateDevices) return {};
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const outputs = devices.filter((d) => d.kind === 'audiooutput' && d.deviceId);
+      const speakerDev =
+        outputs.find((d) => /speaker|hoparl|loud|built-in speaker|main/i.test(d.label)) ||
+        outputs.find((d) => d.deviceId === 'default');
+      const earpieceDev = outputs.find((d) =>
+        /earpiece|handset|receiver|ahize|phone/i.test(d.label)
+      );
+      return {
+        speakerId: speakerDev?.deviceId,
+        earpieceId: earpieceDev?.deviceId,
+      };
+    } catch {
+      return {};
     }
+  };
+
+  const applyAudioRouting = (wantSpeaker: boolean, fromUserGesture = false) => {
+    const stream = remoteStreamRef.current;
+    const audioEl = remoteAudioRef.current as
+      | (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> })
+      | null;
+    if (!audioEl) return;
+    if (stream && audioEl.srcObject !== stream) {
+      audioEl.srcObject = stream;
+    }
+
+    const canSetSink = typeof audioEl.setSinkId === 'function';
+
+    // Switching to earpiece / off
+    if (!wantSpeaker) {
+      if (audioBoostGainRef.current) {
+        audioBoostGainRef.current.gain.value = 0;
+      }
+      if (!canSetSink) {
+        audioEl.muted = true;
+        setOutputRouteMode('muted');
+        if (fromUserGesture && !earpieceFallbackNotifiedRef.current) {
+          earpieceFallbackNotifiedRef.current = true;
+          onShowToastRef.current('Tarayıcı ahize geçişini kısıtlıyor; ses kapatıldı.');
+        }
+        return;
+      }
+      void findAudioOutputDevices().then(async ({ earpieceId }) => {
+        if (speakerRef.current) return;
+        if (earpieceId) {
+          try {
+            await audioEl.setSinkId!(earpieceId);
+            audioEl.volume = 1;
+            audioEl.muted = false;
+            await audioEl.play().catch(() => {});
+            setOutputRouteMode('earpiece');
+            setAudioBlocked(false);
+            if (fromUserGesture) onShowToastRef.current('Ahize moduna geçildi');
+            return;
+          } catch {
+            // Fall through to mute if browser refuses sink switching
+          }
+        }
+        audioEl.muted = true;
+        setOutputRouteMode('muted');
+        if (fromUserGesture && !earpieceFallbackNotifiedRef.current) {
+          earpieceFallbackNotifiedRef.current = true;
+          onShowToastRef.current('Tarayıcı ahize geçişini kısıtlıyor; ses kapatıldı.');
+        }
+      });
+      return;
+    }
+
+    // Switching to loudspeaker / on — invoke play/resume synchronously inside user gesture first!
+    const audioTrack = stream?.getAudioTracks()[0];
+    // On mobile browsers, Web Audio API createMediaStreamSource often hijacks the OS audio session
+    // and traps video-call peer voice in the earpiece (and bypasses <audio>.setSinkId).
+    // Play directly via <audio> on mobile so the OS loudspeaker & setSinkId behave properly.
+    const useDesktopBoost = !isMobileRef.current && Boolean(stream && audioTrack);
+
+    if (useDesktopBoost && stream && audioTrack) {
+      try {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtx) {
+          if (!audioBoostCtxRef.current || audioBoostCtxRef.current.state === 'closed') {
+            audioBoostCtxRef.current = new AudioCtx();
+            audioBoostSourceIdRef.current = null;
+          }
+          const ctx = audioBoostCtxRef.current as AudioContext & {
+            setSinkId?: (id: string) => Promise<void>;
+          };
+          if (audioBoostSourceIdRef.current !== audioTrack.id) {
+            const source = ctx.createMediaStreamSource(stream);
+            const gain = ctx.createGain();
+            gain.gain.value = 2.0;
+            const compressor = ctx.createDynamicsCompressor();
+            compressor.threshold.value = -24;
+            compressor.knee.value = 18;
+            compressor.ratio.value = 4;
+            compressor.attack.value = 0.005;
+            compressor.release.value = 0.15;
+            source.connect(gain);
+            gain.connect(compressor);
+            compressor.connect(ctx.destination);
+            audioBoostGainRef.current = gain;
+            audioBoostSourceIdRef.current = audioTrack.id;
+          } else if (audioBoostGainRef.current) {
+            audioBoostGainRef.current.gain.value = 2.0;
+          }
+          if (canSetSink || typeof ctx.setSinkId === 'function') {
+            void findAudioOutputDevices().then(({ speakerId }) => {
+              if (!speakerId) return;
+              if (typeof ctx.setSinkId === 'function') {
+                void ctx.setSinkId(speakerId).catch(() => {});
+              }
+              if (canSetSink) {
+                void audioEl.setSinkId!(speakerId).catch(() => {});
+              }
+            });
+          }
+          if (ctx.state === 'suspended') {
+            void ctx.resume().then(() => {
+              if (ctx.state === 'running' && speakerRef.current) {
+                audioEl.muted = true;
+                setAudioBlocked(false);
+                setOutputRouteMode('speaker');
+              }
+            }).catch(() => {});
+          }
+          if (ctx.state === 'running') {
+            audioEl.muted = true;
+            setOutputRouteMode('speaker');
+            setAudioBlocked(false);
+            return;
+          }
+        }
+      } catch {
+        // Fallback to plain HTML audio element below
+      }
+    } else if (audioBoostGainRef.current) {
+      audioBoostGainRef.current.gain.value = 0;
+    }
+
+    // Play immediately inside the click gesture before awaiting enumerateDevices()
     audioEl.volume = 1;
-    audioEl.muted = !speakerRef.current;
+    audioEl.muted = false;
+    setOutputRouteMode('speaker');
     void audioEl
       .play()
       .then(() => {
@@ -152,6 +322,25 @@ export function CallView({
       .catch(() => {
         setAudioBlocked(true);
       });
+
+    if (canSetSink) {
+      void findAudioOutputDevices().then(({ speakerId }) => {
+        if (speakerId && speakerRef.current) {
+          void audioEl.setSinkId!(speakerId).catch(() => {});
+        }
+      });
+    }
+  };
+
+  const tryPlayRemoteAudio = (fromUserGesture = false) => {
+    applyAudioRouting(speakerRef.current, fromUserGesture);
+  };
+
+  const toggleSpeaker = () => {
+    const nextSpeaker = !speakerRef.current;
+    speakerRef.current = nextSpeaker;
+    setSpeaker(nextSpeaker);
+    applyAudioRouting(nextSpeaker, true);
   };
 
   useEffect(() => {
@@ -184,35 +373,38 @@ export function CallView({
     return () => window.clearTimeout(timeout);
   }, [isCaller, callStatus, mode]);
 
-  // Route ALL audio solely through remoteAudioRef; keep remoteVideoRef muted to avoid double audio/mute bugs
+  // Play soft outgoing ringback tone while waiting for the peer to answer
   useEffect(() => {
-    if (remoteAudioRef.current) {
-      remoteAudioRef.current.volume = 1;
-      remoteAudioRef.current.muted = !speaker;
-      if (speaker && remoteStreamRef.current?.getAudioTracks().length) {
-        void remoteAudioRef.current
-          .play()
-          .then(() => setAudioBlocked(false))
-          .catch(() => setAudioBlocked(true));
-      }
-    }
+    if (!isCaller || callStatus !== 'ringing') return;
+    const handle = startOutgoingRingback();
+    return () => {
+      handle.stop();
+    };
+  }, [isCaller, callStatus]);
+
+  // Ensure video element stays muted so only remoteAudioRef / output sink carries voice
+  useEffect(() => {
     if (remoteVideoRef.current) {
       remoteVideoRef.current.muted = true;
     }
   }, [speaker]);
 
-  // Keep video element srcObject synchronized when toggling videoEnabled on/off
+  // Keep video element srcObject synchronized when toggling videoEnabled, remoteVideoEnabled, or PiP swap
   useEffect(() => {
-    if (!videoEnabled) return;
     if (remoteVideoRef.current && remoteStreamRef.current) {
-      remoteVideoRef.current.srcObject = remoteStreamRef.current;
+      if (remoteVideoRef.current.srcObject !== remoteStreamRef.current) {
+        remoteVideoRef.current.srcObject = remoteStreamRef.current;
+      }
       remoteVideoRef.current.muted = true;
       void remoteVideoRef.current.play().catch(() => {});
     }
     if (localVideoRef.current && localStreamRef.current) {
-      localVideoRef.current.srcObject = localStreamRef.current;
+      if (localVideoRef.current.srcObject !== localStreamRef.current) {
+        localVideoRef.current.srcObject = localStreamRef.current;
+      }
+      void localVideoRef.current.play().catch(() => {});
     }
-  }, [videoEnabled, hasRemoteVideo, hasLocalVideo]);
+  }, [videoEnabled, remoteVideoEnabled, hasRemoteVideo, hasLocalVideo, pipSwapped]);
 
   useEffect(() => {
     let cancelled = false;
@@ -232,9 +424,26 @@ export function CallView({
         unsubCandidates();
         unsubCandidates = null;
       }
+      if (dataChannelRef.current) {
+        dataChannelRef.current.onmessage = null;
+        dataChannelRef.current.onopen = null;
+        try {
+          dataChannelRef.current.close();
+        } catch {
+          // ignore
+        }
+        dataChannelRef.current = null;
+      }
+      if (audioBoostCtxRef.current) {
+        void audioBoostCtxRef.current.close().catch(() => {});
+        audioBoostCtxRef.current = null;
+        audioBoostGainRef.current = null;
+        audioBoostSourceIdRef.current = null;
+      }
       if (pcRef.current) {
         pcRef.current.onicecandidate = null;
         pcRef.current.ontrack = null;
+        pcRef.current.ondatachannel = null;
         pcRef.current.onconnectionstatechange = null;
         pcRef.current.oniceconnectionstatechange = null;
         pcRef.current.close();
@@ -355,6 +564,38 @@ export function CallView({
       const pc = new RTCPeerConnection(ICE_SERVERS);
       pcRef.current = pc;
 
+      const wireDataChannel = (ch: RTCDataChannel) => {
+        dataChannelRef.current = ch;
+        ch.onopen = () => {
+          sendMetaState({ videoEnabled: videoEnabledRef.current });
+        };
+        ch.onmessage = (evt) => {
+          if (typeof evt.data !== 'string') return;
+          try {
+            const parsed = JSON.parse(evt.data) as { videoEnabled?: boolean };
+            if (typeof parsed.videoEnabled === 'boolean') {
+              setRemoteVideoEnabled(parsed.videoEnabled);
+            }
+          } catch {
+            // ignore malformed meta payload
+          }
+        };
+      };
+
+      if (isCaller) {
+        try {
+          wireDataChannel(pc.createDataChannel('call-meta'));
+        } catch {
+          // ignore unsupported datachannel
+        }
+      } else {
+        pc.ondatachannel = (event) => {
+          if (event.channel?.label === 'call-meta') {
+            wireDataChannel(event.channel);
+          }
+        };
+      }
+
       const remoteStream = new MediaStream();
       remoteStreamRef.current = remoteStream;
       if (remoteVideoRef.current) {
@@ -393,18 +634,37 @@ export function CallView({
       pc.ontrack = (event) => {
         if (cancelled) return;
         const incoming = event.streams[0];
+        const tracksToInspect: MediaStreamTrack[] = [];
         if (incoming) {
           incoming.getTracks().forEach((t) => {
             if (!remoteStream.getTracks().some((existing) => existing.id === t.id)) {
               remoteStream.addTrack(t);
+              tracksToInspect.push(t);
             }
           });
         } else if (event.track) {
           if (!remoteStream.getTracks().some((existing) => existing.id === event.track.id)) {
             remoteStream.addTrack(event.track);
+            tracksToInspect.push(event.track);
           }
         }
-        if (remoteStream.getVideoTracks().length > 0) {
+        tracksToInspect.forEach((track) => {
+          if (track.kind === 'video') {
+            track.onmute = () => {
+              if (!cancelled) setHasRemoteVideo(false);
+            };
+            track.onunmute = () => {
+              if (!cancelled) {
+                setHasRemoteVideo(true);
+                setRemoteVideoEnabled(true);
+              }
+            };
+            track.onended = () => {
+              if (!cancelled) setHasRemoteVideo(false);
+            };
+          }
+        });
+        if (remoteStream.getVideoTracks().some((t) => t.readyState === 'live' && !t.muted)) {
           setHasRemoteVideo(true);
         }
         if (remoteVideoRef.current) {
@@ -731,9 +991,11 @@ export function CallView({
       return;
     }
     setVideoEnabled(nextEnabled);
+    videoEnabledRef.current = nextEnabled;
     videoTracks.forEach((track) => {
       track.enabled = nextEnabled;
     });
+    sendMetaState({ videoEnabled: nextEnabled });
   };
 
   const flipCamera = async () => {
@@ -870,10 +1132,48 @@ export function CallView({
           ? 'Bağlanıyor...'
           : 'Sonlandırıldı';
 
+  const isVideoLayout = mode === 'video' || videoEnabled || (remoteVideoEnabled && hasRemoteVideo);
+  const showRemoteLive = remoteVideoEnabled && hasRemoteVideo;
+  const showLocalLive = videoEnabled && hasLocalVideo;
+
+  const renderRemotePlaceholder = (compact: boolean) => (
+    <div className="absolute inset-0 bg-[radial-gradient(ellipse_75%_60%_at_50%_40%,rgba(255,0,102,0.22)_0%,rgba(12,14,20,0.96)_65%,#020305_100%)] flex flex-col items-center justify-center gap-2 p-2">
+      <div className={compact ? 'p-0.5 rounded-full bg-gradient-to-tr from-primary to-highlight-yellow' : 'p-1.5 rounded-full bg-gradient-to-tr from-primary to-highlight-yellow shadow-2xl'}>
+        <SafeImage
+          src={contact.avatar}
+          alt={contact.name}
+          fallbackLabel={contact.name}
+          className={compact ? 'w-12 h-12 rounded-full object-cover border-2 border-background' : 'w-32 h-32 sm:w-40 sm:h-40 rounded-full object-cover border-4 border-background'}
+        />
+      </div>
+      {!compact && (
+        <span className="text-[13px] font-medium text-white/80 bg-black/45 px-3 py-1 rounded-full">
+          {callStatus === 'active' && !remoteVideoEnabled ? 'Kamera kapalı' : statusText}
+        </span>
+      )}
+    </div>
+  );
+
+  const renderLocalPlaceholder = (compact: boolean) => (
+    <div className="absolute inset-0 bg-surface-container flex flex-col items-center justify-center gap-2 p-2">
+      <SafeImage
+        src={selfProfile.avatar}
+        alt={selfProfile.name}
+        fallbackLabel={selfProfile.name}
+        className={compact ? 'w-12 h-12 rounded-full object-cover border-2 border-white/25' : 'w-28 h-28 sm:w-36 sm:h-36 rounded-full object-cover border-4 border-white/20'}
+      />
+      {!compact && (
+        <span className="text-[13px] font-medium text-white/80 bg-black/50 px-3 py-1 rounded-full">
+          Kamera kapalı
+        </span>
+      )}
+    </div>
+  );
+
   return (
     <div
       onClick={() => {
-        if (audioBlocked) tryPlayRemoteAudio();
+        if (audioBlocked) tryPlayRemoteAudio(true);
       }}
       className="skynet-page-in relative min-h-dvh w-full bg-background text-white flex flex-col justify-between overflow-hidden"
     >
@@ -885,119 +1185,176 @@ export function CallView({
         className="sr-only pointer-events-none"
       />
 
-      {videoEnabled ? (
-        <div className="absolute inset-0">
-          <video
-            ref={remoteVideoRef}
-            autoPlay
-            playsInline
-            muted
-            className={`w-full h-full object-cover transition-opacity duration-300 ${
-              hasRemoteVideo ? 'opacity-100' : 'opacity-0'
-            }`}
-          />
-          {!hasRemoteVideo && (
-            <SafeImage
-              src={contact.avatar}
-              alt={contact.name}
-              className="absolute inset-0 w-full h-full object-cover scale-105 opacity-75"
+      {isVideoLayout ? (
+        <>
+          {/* Fullscreen Main Video Layer (remote by default, local when pipSwapped) */}
+          <div className="absolute inset-0">
+            <video
+              ref={remoteVideoRef}
+              autoPlay
+              playsInline
+              muted
+              className={
+                pipSwapped
+                  ? `z-20 fixed top-8 right-5 w-24 h-32 sm:w-28 sm:h-40 rounded-[20px] object-cover border border-white/25 shadow-2xl transition-opacity duration-200 pointer-events-none ${
+                      showRemoteLive ? 'opacity-100' : 'opacity-0'
+                    }`
+                  : `absolute inset-0 w-full h-full object-cover transition-opacity duration-300 ${
+                      showRemoteLive ? 'opacity-100' : 'opacity-0'
+                    }`
+              }
             />
-          )}
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-b from-black/70 via-black/25 to-black/85"
-          />
-        </div>
-      ) : (
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 bg-[radial-gradient(ellipse_75%_60%_at_50%_40%,rgba(255,0,102,0.22)_0%,rgba(2,3,5,0.95)_65%,#020305_100%)]"
-        />
-      )}
+            {!pipSwapped && !showRemoteLive && renderRemotePlaceholder(false)}
 
-      <div className="relative z-10 px-6 pt-8 flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <p className="text-[12px] font-medium text-white/75">
-            {videoEnabled ? 'Görüntülü Arama' : 'Sesli Arama'}
-          </p>
-          <h1 className="text-[24px] font-semibold text-white mt-0.5 truncate">
-            {contact.name}
-          </h1>
-          <p className="text-[14px] text-white/80 tabular-nums mt-0.5">
-            {statusText}
-          </p>
-          {mediaNotice && (
-            <p className="mt-2 text-[12px] text-highlight-yellow bg-black/55 border border-highlight-yellow/30 rounded-full px-3 py-1 inline-block">
-              {mediaNotice}
-            </p>
-          )}
-          {audioBlocked && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                tryPlayRemoteAudio();
-              }}
-              className="mt-2 inline-flex items-center gap-1.5 text-[12px] font-semibold text-white bg-primary hover:bg-primary-hover rounded-full px-3.5 py-1.5 cursor-pointer"
-            >
-              <Volume2 className="w-3.5 h-3.5" />
-              <span>Sesi Açmak İçin Dokun</span>
-            </button>
-          )}
-        </div>
-
-        {videoEnabled && (
-          <button
-            type="button"
-            onClick={() => void flipCamera()}
-            aria-label="Kamerayı çevir"
-            className="relative w-24 h-32 sm:w-28 sm:h-40 rounded-[20px] overflow-hidden border border-white/25 shadow-2xl bg-surface-container cursor-pointer shrink-0"
-          >
             <video
               ref={localVideoRef}
               autoPlay
               playsInline
               muted
-              className={`w-full h-full object-cover transition-transform duration-300 ${
-                facingMode === 'user' ? '-scale-x-100' : ''
-              } ${hasLocalVideo ? 'opacity-100' : 'opacity-0'}`}
+              className={
+                pipSwapped
+                  ? `absolute inset-0 w-full h-full object-cover transition-opacity duration-300 ${
+                      facingMode === 'user' ? '-scale-x-100' : ''
+                    } ${showLocalLive ? 'opacity-100' : 'opacity-0'}`
+                  : `z-20 fixed top-8 right-5 w-24 h-32 sm:w-28 sm:h-40 rounded-[20px] object-cover border border-white/25 shadow-2xl transition-opacity duration-200 pointer-events-none ${
+                      facingMode === 'user' ? '-scale-x-100' : ''
+                    } ${showLocalLive ? 'opacity-100' : 'opacity-0'}`
+              }
             />
-            {!hasLocalVideo && (
-              <SafeImage
-                src={selfProfile.avatar}
-                alt={selfProfile.name}
-                fallbackLabel={selfProfile.name}
-                className="absolute inset-0 w-full h-full object-cover"
-              />
-            )}
-            <span className="absolute bottom-2 right-2 w-7 h-7 rounded-full bg-black/55 flex items-center justify-center text-white">
-              <RefreshCw className="w-3.5 h-3.5" />
-            </span>
-          </button>
-        )}
-      </div>
+            {pipSwapped && !showLocalLive && renderLocalPlaceholder(false)}
 
-      {!videoEnabled && (
-        <div className="relative z-10 flex-1 flex items-center justify-center">
-          <div className="relative flex items-center justify-center">
-            <span
+            <div
               aria-hidden="true"
-              className="call-pulse-ring absolute w-48 h-48 rounded-full border border-primary/40"
+              className="absolute inset-0 bg-gradient-to-b from-black/70 via-black/20 to-black/85 pointer-events-none"
             />
-            <span
-              aria-hidden="true"
-              className="call-pulse-ring [animation-delay:0.8s] absolute w-48 h-48 rounded-full border border-primary/30"
-            />
-            <div className="relative p-1.5 rounded-full bg-gradient-to-tr from-primary to-highlight-yellow shadow-2xl">
-              <SafeImage
-                src={contact.avatar}
-                alt={contact.name}
-                fallbackLabel={contact.name}
-                className="w-36 h-36 sm:w-44 sm:h-44 rounded-full object-cover border-4 border-background"
-              />
+          </div>
+
+          <div className="relative z-30 px-6 pt-8 flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-[12px] font-medium text-white/75">
+                {pipSwapped ? 'Senin Kameran' : 'Görüntülü Arama'}
+              </p>
+              <h1 className="text-[24px] font-semibold text-white mt-0.5 truncate">
+                {pipSwapped ? 'Sen' : contact.name}
+              </h1>
+              <p className="text-[14px] text-white/80 tabular-nums mt-0.5">
+                {statusText}
+              </p>
+              {mediaNotice && (
+                <p className="mt-2 text-[12px] text-highlight-yellow bg-black/55 border border-highlight-yellow/30 rounded-full px-3 py-1 inline-block">
+                  {mediaNotice}
+                </p>
+              )}
+              {audioBlocked && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    tryPlayRemoteAudio(true);
+                  }}
+                  className="mt-2 inline-flex items-center gap-1.5 text-[12px] font-semibold text-white bg-primary hover:bg-primary-hover rounded-full px-3.5 py-1.5 cursor-pointer"
+                >
+                  <Volume2 className="w-3.5 h-3.5" />
+                  <span>Sesi Açmak İçin Dokun</span>
+                </button>
+              )}
+            </div>
+
+            {/* Interactive PiP Hitbox (tap to swap local & remote video like WhatsApp) */}
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={(e) => {
+                e.stopPropagation();
+                setPipSwapped((v) => !v);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setPipSwapped((v) => !v);
+                }
+              }}
+              aria-label="Görüntüleri yer değiştir"
+              className="relative w-24 h-32 sm:w-28 sm:h-40 rounded-[20px] overflow-hidden border border-white/25 shadow-2xl bg-transparent cursor-pointer shrink-0"
+            >
+              {!pipSwapped && !showLocalLive && renderLocalPlaceholder(true)}
+              {pipSwapped && !showRemoteLive && renderRemotePlaceholder(true)}
+              {!pipSwapped && hasLocalVideo && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void flipCamera();
+                  }}
+                  aria-label="Kamerayı çevir"
+                  className="absolute bottom-2 right-2 z-30 w-7 h-7 rounded-full bg-black/65 hover:bg-black/85 flex items-center justify-center text-white cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           </div>
-        </div>
+        </>
+      ) : (
+        <>
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-[radial-gradient(ellipse_75%_60%_at_50%_40%,rgba(255,0,102,0.22)_0%,rgba(2,3,5,0.95)_65%,#020305_100%)]"
+          />
+
+          <div className="relative z-10 px-6 pt-8 flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-[12px] font-medium text-white/75">
+                Sesli Arama
+              </p>
+              <h1 className="text-[24px] font-semibold text-white mt-0.5 truncate">
+                {contact.name}
+              </h1>
+              <p className="text-[14px] text-white/80 tabular-nums mt-0.5">
+                {statusText}
+              </p>
+              {mediaNotice && (
+                <p className="mt-2 text-[12px] text-highlight-yellow bg-black/55 border border-highlight-yellow/30 rounded-full px-3 py-1 inline-block">
+                  {mediaNotice}
+                </p>
+              )}
+              {audioBlocked && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    tryPlayRemoteAudio();
+                  }}
+                  className="mt-2 inline-flex items-center gap-1.5 text-[12px] font-semibold text-white bg-primary hover:bg-primary-hover rounded-full px-3.5 py-1.5 cursor-pointer"
+                >
+                  <Volume2 className="w-3.5 h-3.5" />
+                  <span>Sesi Açmak İçin Dokun</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="relative z-10 flex-1 flex items-center justify-center">
+            <div className="relative flex items-center justify-center">
+              <span
+                aria-hidden="true"
+                className="call-pulse-ring absolute w-48 h-48 rounded-full border border-primary/40"
+              />
+              <span
+                aria-hidden="true"
+                className="call-pulse-ring [animation-delay:0.8s] absolute w-48 h-48 rounded-full border border-primary/30"
+              />
+              <div className="relative p-1.5 rounded-full bg-gradient-to-tr from-primary to-highlight-yellow shadow-2xl">
+                <SafeImage
+                  src={contact.avatar}
+                  alt={contact.name}
+                  fallbackLabel={contact.name}
+                  className="w-36 h-36 sm:w-44 sm:h-44 rounded-full object-cover border-4 border-background"
+                />
+              </div>
+            </div>
+          </div>
+        </>
       )}
 
       <div className="relative z-10 px-6 pb-[max(2.5rem,env(safe-area-inset-bottom))] pt-6 flex flex-col items-center gap-3.5">
@@ -1009,7 +1366,11 @@ export function CallView({
           >
             {[
               muted ? 'Mikrofon kapalı' : null,
-              !speaker ? 'Hoparlör kapalı' : null,
+              !speaker
+                ? outputRouteMode === 'earpiece'
+                  ? 'Ahize modu'
+                  : 'Ses kapalı'
+                : null,
               mode === 'video' && !videoEnabled ? 'Kamera kapalı' : null,
             ]
               .filter(Boolean)
@@ -1041,16 +1402,28 @@ export function CallView({
             }`}
           >
             {videoEnabled ? (
-              <Camera className="w-5 h-5" />
+              <Video className="w-5 h-5" />
             ) : (
-              <CameraOff className="w-5 h-5" />
+              <VideoOff className="w-5 h-5" />
             )}
           </button>
 
+          {videoEnabled && hasLocalVideo && (
+            <button
+              type="button"
+              onClick={() => void flipCamera()}
+              aria-label="Kamerayı çevir"
+              className="w-12 h-12 rounded-full bg-white/15 text-white hover:bg-white/25 flex items-center justify-center active:scale-95 transition-all cursor-pointer"
+            >
+              <RefreshCw className="w-5 h-5" />
+            </button>
+          )}
+
           <button
             type="button"
-            onClick={() => setSpeaker((s) => !s)}
-            aria-label={speaker ? 'Hoparlörü kapat' : 'Hoparlörü aç'}
+            onClick={toggleSpeaker}
+            aria-label={speaker ? 'Ahizeye geç / Sesi kapat' : 'Hoparlörü aç'}
+            title={speaker ? 'Ahizeye geç / Sesi kapat' : 'Hoparlörü aç'}
             className={`w-12 h-12 rounded-full flex items-center justify-center active:scale-95 transition-all cursor-pointer ${
               !speaker
                 ? 'bg-white text-background'
@@ -1059,6 +1432,8 @@ export function CallView({
           >
             {speaker ? (
               <Volume2 className="w-5 h-5" />
+            ) : outputRouteMode === 'earpiece' ? (
+              <Volume1 className="w-5 h-5" />
             ) : (
               <VolumeX className="w-5 h-5" />
             )}

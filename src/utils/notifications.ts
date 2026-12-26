@@ -79,32 +79,113 @@ async function getReadyServiceWorker(): Promise<ServiceWorkerRegistration | null
   }
 }
 
+export type BrowserNotificationKind = 'dm' | 'room' | 'call' | 'invite' | 'system';
+
+export interface BrowserNotificationPayload {
+  title: string;
+  body: string;
+  tag?: string;
+  icon?: string;
+  kind?: BrowserNotificationKind;
+  targetRoute?: 'chat-thread' | 'room-thread' | 'chats' | 'rooms' | 'home';
+  targetId?: string;
+  requireInteraction?: boolean;
+}
+
+function formatNotificationBody(raw: string): string {
+  const cleaned = (raw || '').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return 'Yeni bildirim';
+  if (cleaned.length > 140) return `${cleaned.slice(0, 137)}…`;
+  return cleaned;
+}
+
+function resolveNotificationIcon(icon?: string): string {
+  if (
+    icon &&
+    !icon.startsWith('/src/assets/images/avatar_') &&
+    (icon.startsWith('https://') || icon.startsWith('http://') || icon.startsWith('/')) &&
+    icon.length <= 500
+  ) {
+    return icon;
+  }
+  return '/pwa-192x192.png';
+}
+
+function buildNotificationActions(kind: BrowserNotificationKind): { action: string; title: string }[] {
+  if (kind === 'call') {
+    return [
+      { action: 'open', title: 'Aramaya Dön' },
+      { action: 'dismiss', title: 'Kapat' },
+    ];
+  }
+  if (kind === 'dm' || kind === 'room' || kind === 'invite') {
+    return [
+      { action: 'open', title: 'Aç' },
+      { action: 'dismiss', title: 'Kapat' },
+    ];
+  }
+  return [];
+}
+
 export async function showBrowserNotification(
-  title: string,
-  body: string,
-  tag?: string
+  titleOrPayload: string | BrowserNotificationPayload,
+  bodyArg?: string,
+  tagArg?: string
 ): Promise<boolean> {
   if (typeof window === 'undefined' || typeof Notification === 'undefined') {
     return false;
   }
   if (Notification.permission !== 'granted') return false;
 
-  const uniqueTag = tag ? `${tag}-${Date.now()}` : `skynet-${Date.now()}`;
-  const options: NotificationOptions & { renotify?: boolean; vibrate?: number[] } = {
-    body,
-    icon: '/pwa-192x192.png',
+  const payload: BrowserNotificationPayload =
+    typeof titleOrPayload === 'string'
+      ? { title: titleOrPayload, body: bodyArg || '', tag: tagArg, kind: 'system' }
+      : titleOrPayload;
+
+  const kind: BrowserNotificationKind = payload.kind || 'system';
+  const cleanTitle = (payload.title || 'SkyNet').trim().slice(0, 64) || 'SkyNet';
+  const cleanBody = formatNotificationBody(payload.body);
+  const groupTag = payload.tag
+    ? `skynet-${kind}-${payload.tag}`
+    : `skynet-${kind}-default`;
+  const icon = resolveNotificationIcon(payload.icon);
+  const actions = buildNotificationActions(kind);
+  const deepUrl =
+    payload.targetRoute && payload.targetId
+      ? `/?open=${encodeURIComponent(payload.targetRoute)}&id=${encodeURIComponent(payload.targetId)}`
+      : '/';
+
+  const options: NotificationOptions & {
+    renotify?: boolean;
+    vibrate?: number[];
+    timestamp?: number;
+    actions?: { action: string; title: string }[];
+  } = {
+    body: cleanBody,
+    icon,
     badge: '/pwa-192x192.png',
-    tag: uniqueTag,
+    tag: groupTag,
     renotify: true,
-    vibrate: [180, 80, 180],
+    lang: 'tr',
+    dir: 'ltr',
+    timestamp: Date.now(),
+    vibrate: kind === 'call' ? [240, 100, 240, 100, 240] : [120, 60, 120],
     silent: false,
-    data: { url: '/', tag: tag || uniqueTag },
+    requireInteraction: Boolean(payload.requireInteraction || kind === 'call'),
+    ...(actions.length > 0 ? { actions } : {}),
+    data: {
+      url: deepUrl,
+      tag: groupTag,
+      kind,
+      targetRoute: payload.targetRoute,
+      targetId: payload.targetId,
+    },
   };
 
   try {
     const reg = await getReadyServiceWorker();
     if (reg && typeof reg.showNotification === 'function') {
-      await reg.showNotification(title, options);
+      await reg.showNotification(cleanTitle, options);
       return true;
     }
   } catch {
@@ -112,12 +193,29 @@ export async function showBrowserNotification(
   }
 
   try {
-    new Notification(title, {
-      body,
-      icon: '/pwa-192x192.png',
-      tag: uniqueTag,
+    const notif = new Notification(cleanTitle, {
+      body: cleanBody,
+      icon,
+      badge: '/pwa-192x192.png',
+      tag: groupTag,
+      lang: 'tr',
+      dir: 'ltr',
       silent: false,
+      requireInteraction: Boolean(payload.requireInteraction || kind === 'call'),
     });
+    notif.onclick = () => {
+      window.focus();
+      notif.close();
+      if (payload.targetRoute && payload.targetId) {
+        window.postMessage(
+          {
+            type: 'SKYNET_NOTIFICATION_CLICK',
+            data: { targetRoute: payload.targetRoute, targetId: payload.targetId, kind },
+          },
+          window.location.origin
+        );
+      }
+    };
     return true;
   } catch {
     return false;

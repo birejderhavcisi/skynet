@@ -31,6 +31,8 @@ interface HomeViewProps {
   notifications: AppNotification[];
   onMarkAllNotificationsRead: () => void;
   onMarkNotificationRead?: (id: string) => void;
+  onDeleteNotification?: (id: string) => void;
+  onClearAllNotifications?: () => void;
   onOpenNotification?: (item: AppNotification) => void;
   onNavigate: (route: RouteName, targetId?: string) => void;
   onOpenStory: (index: number) => void;
@@ -61,6 +63,8 @@ export function HomeView({
   notifications,
   onMarkAllNotificationsRead,
   onMarkNotificationRead,
+  onDeleteNotification,
+  onClearAllNotifications,
   onOpenNotification,
   onNavigate,
   onOpenStory,
@@ -122,13 +126,14 @@ export function HomeView({
     .slice(0, 4);
 
   const displayStories = stories.filter((s) => !s.isSelf);
-  const matchingCloudUsers = q
-    ? cloudUsers.filter(
-        (u) =>
-          u.name.toLowerCase().includes(q) ||
-          u.handle.toLowerCase().includes(q)
-      )
-    : [];
+  const matchingCloudUsers =
+    q.length >= 2
+      ? cloudUsers.filter(
+          (u) =>
+            u.name.toLowerCase().includes(q) ||
+            u.handle.toLowerCase().includes(q)
+        )
+      : [];
 
   return (
     <div className="min-h-screen w-full flex flex-col bg-surface-elevated skynet-page-in">
@@ -136,6 +141,8 @@ export function HomeView({
         notifications={notifications}
         onMarkAllRead={onMarkAllNotificationsRead}
         onMarkNotificationRead={onMarkNotificationRead}
+        onDeleteNotification={onDeleteNotification}
+        onClearAllNotifications={onClearAllNotifications}
         onOpenNotification={onOpenNotification}
         onNavigate={onNavigate}
         pageTitle="Ana Ekran"

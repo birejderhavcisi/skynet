@@ -12,6 +12,8 @@ interface ChatsViewProps {
   notifications: AppNotification[];
   onMarkAllNotificationsRead: () => void;
   onMarkNotificationRead?: (id: string) => void;
+  onDeleteNotification?: (id: string) => void;
+  onClearAllNotifications?: () => void;
   onOpenNotification?: (item: AppNotification) => void;
   onNavigate: (route: RouteName, targetId?: string) => void;
   onOpenNewChat: () => void;
@@ -29,6 +31,8 @@ export function ChatsView({
   notifications,
   onMarkAllNotificationsRead,
   onMarkNotificationRead,
+  onDeleteNotification,
+  onClearAllNotifications,
   onOpenNotification,
   onNavigate,
   onOpenNewChat,
@@ -56,14 +60,16 @@ export function ChatsView({
     });
 
   const existingPeerIds = new Set(chats.map((c) => c.contactSlug));
-  const matchingDirectoryUsers = cloudUsers.filter(
-    (u) =>
-      !existingPeerIds.has(u.uid) &&
-      (!q ||
-        u.name.toLowerCase().includes(q) ||
-        u.handle.toLowerCase().includes(q)) &&
-      (filter !== 'online' || Boolean(u.online))
-  );
+  const matchingDirectoryUsers =
+    q.length >= 2
+      ? cloudUsers.filter(
+          (u) =>
+            !existingPeerIds.has(u.uid) &&
+            (u.name.toLowerCase().includes(q) ||
+              u.handle.toLowerCase().includes(q)) &&
+            (filter !== 'online' || Boolean(u.online))
+        )
+      : [];
 
   const tabs: { id: ChatFilter; label: string }[] = [
     { id: 'all', label: 'Tümü' },
@@ -77,6 +83,8 @@ export function ChatsView({
         notifications={notifications}
         onMarkAllRead={onMarkAllNotificationsRead}
         onMarkNotificationRead={onMarkNotificationRead}
+        onDeleteNotification={onDeleteNotification}
+        onClearAllNotifications={onClearAllNotifications}
         onOpenNotification={onOpenNotification}
         onNavigate={onNavigate}
         pageTitle="Sohbetler"
@@ -155,7 +163,7 @@ export function ChatsView({
                 </p>
                 <p className="text-[12px] text-on-surface-variant max-w-xs">
                   {chats.length === 0
-                    ? 'Aşağıdaki SkyNet üyelerinden biriyle hemen ilk sohbetini başlat.'
+                    ? 'Yeni Sohbet düğmesine basarak isim veya @kullanıcıadı ile kişi bulabilirsin.'
                     : 'Farklı bir isim veya filtre deneyebilirsin.'}
                 </p>
                 {chats.length === 0 && (

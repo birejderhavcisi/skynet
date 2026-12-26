@@ -797,6 +797,18 @@
       "schema": { "$ref": "#/entities/NotificationItem" },
       "description": "Owner-only persistent notification feed."
     },
+    "/users/{userId}/blockedBy/{blockerId}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "blockerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "blockedId": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "createdAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["blockerId", "blockedId", "createdAt"]
+      },
+      "description": "Mirror record letting a blocked user hide the blocker's profile picture and enabling server-side blocking on DMs, calls, and notifications."
+    },
     "/rooms/{roomId}": {
       "schema": { "$ref": "#/entities/Room" },
       "description": "Public and private SkyNet chat rooms."

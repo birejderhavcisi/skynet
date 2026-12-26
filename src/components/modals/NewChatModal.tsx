@@ -41,12 +41,14 @@ export function NewChatModal({
   }, [onClose]);
 
   const lowerQ = query.trim().toLowerCase();
-  const filteredCloud = cloudUsers.filter(
-    (p) =>
-      !lowerQ ||
-      p.name.toLowerCase().includes(lowerQ) ||
-      p.handle.toLowerCase().includes(lowerQ)
-  );
+  const hasMinQuery = lowerQ.length >= 2;
+  const filteredCloud = hasMinQuery
+    ? cloudUsers.filter(
+        (p) =>
+          p.name.toLowerCase().includes(lowerQ) ||
+          p.handle.toLowerCase().includes(lowerQ)
+      )
+    : [];
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -118,13 +120,15 @@ export function NewChatModal({
             <div className="py-8 px-4 text-center flex flex-col items-center gap-2 rounded-[20px] bg-surface-container border border-outline-variant">
               <Users className="w-6 h-6 text-on-surface-variant" />
               <p className="text-[13px] text-white font-medium">
-                {cloudUsers.length === 0
-                  ? 'Henüz başka üye giriş yapmamış'
-                  : 'Aramana uygun üye bulunamadı'}
+                {!hasMinQuery
+                  ? 'Kişi aramak için yazmaya başla'
+                  : cloudUsers.length === 0
+                    ? 'Eşleşen üye bulunamadı'
+                    : 'Aramana uygun üye bulunamadı'}
               </p>
               <p className="text-[12px] text-on-surface-variant">
-                {cloudUsers.length === 0
-                  ? 'İkinci bir Google hesabıyla giriş yaptığında burada anında görünür.'
+                {!hasMinQuery
+                  ? 'İsim veya @kullanıcıadı en az 2 harf girdiğinde sonuçlar görünür.'
                   : 'Farklı bir isim veya @kullanıcıadı dene.'}
               </p>
             </div>

@@ -12,6 +12,7 @@ import {
   MessageCircle,
   Mic,
   MoreHorizontal,
+  MoreVertical,
   Phone,
   PhoneMissed,
   Pin,
@@ -19,6 +20,7 @@ import {
   Search,
   Send,
   Trash2,
+  User,
   Video,
   X,
 } from 'lucide-react';
@@ -118,10 +120,12 @@ export function ActiveChatView({
   const [menuMessage, setMenuMessage] = useState<ChatMessage | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ChatMessage | null>(null);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [previewImage, setPreviewImage] = useState<{ url: string; label: string } | null>(null);
 
   const listRef = useRef<HTMLDivElement>(null);
+  const headerMenuRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const docInputRef = useRef<HTMLInputElement>(null);
@@ -133,6 +137,24 @@ export function ActiveChatView({
   const hasInitialScrollRef = useRef(false);
   const seenMsgIdsRef = useRef<Set<string>>(new Set());
   const animatedMsgIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!headerMenuOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (headerMenuRef.current && !headerMenuRef.current.contains(e.target as Node)) {
+        setHeaderMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setHeaderMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onOutside);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [headerMenuOpen]);
   const onTypingChangeRef = useRef(onTypingChange);
   onTypingChangeRef.current = onTypingChange;
 
@@ -397,32 +419,32 @@ export function ActiveChatView({
       {/* Header */}
       <header className="shrink-0 z-20 bg-surface-elevated/95 backdrop-blur-md border-b border-outline-variant">
         <div className="flex items-center justify-between gap-2 px-3 sm:px-6 h-16">
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0 flex-1">
             <button
               type="button"
               onClick={onBack}
               aria-label="Geri"
-              className="w-10 h-10 rounded-full flex items-center justify-center text-white hover:bg-surface-container active:scale-95 transition-all cursor-pointer shrink-0"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center text-white hover:bg-surface-container active:scale-95 transition-all cursor-pointer shrink-0"
             >
               <ChevronLeft className="w-5 h-5" />
             </button>
             <button
               type="button"
               onClick={() => onNavigate('contact-profile', chat.contactSlug)}
-              className="flex items-center gap-3 min-w-0 rounded-full pr-3 py-1 hover:bg-surface-container transition-colors text-left cursor-pointer"
+              className="flex items-center gap-2.5 min-w-0 flex-1 rounded-full pr-2 py-1 hover:bg-surface-container transition-colors text-left cursor-pointer"
             >
               <span className="relative shrink-0">
                 <SafeImage
                   src={chat.avatar}
                   alt={chat.name}
                   fallbackLabel={chat.name}
-                  className="w-10 h-10 rounded-full object-cover border border-outline-variant"
+                  className="w-9 h-9 sm:w-10 sm:h-10 rounded-full object-cover border border-outline-variant"
                 />
                 {chat.online && (
                   <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-status-connected border-2 border-surface-elevated" />
                 )}
               </span>
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <h1 className="text-[15px] font-semibold text-white truncate">
                   {chat.name}
                 </h1>
@@ -443,27 +465,12 @@ export function ActiveChatView({
             </button>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                setSearchOpen((v) => !v);
-                if (searchOpen) setSearchQuery('');
-              }}
-              aria-label="Sohbette ara"
-              className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
-                searchOpen
-                  ? 'bg-surface-container-high text-primary'
-                  : 'text-on-surface-variant hover:text-white hover:bg-surface-container'
-              }`}
-            >
-              <Search className="w-[18px] h-[18px]" />
-            </button>
+          <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
             <button
               type="button"
               onClick={() => onStartCall('audio', chat.contactSlug)}
               aria-label="Sesli ara"
-              className="w-10 h-10 rounded-full flex items-center justify-center text-on-surface-variant hover:text-white hover:bg-surface-container active:scale-95 transition-all cursor-pointer"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center text-on-surface-variant hover:text-white hover:bg-surface-container active:scale-95 transition-all cursor-pointer"
             >
               <Phone className="w-[18px] h-[18px]" />
             </button>
@@ -471,20 +478,71 @@ export function ActiveChatView({
               type="button"
               onClick={() => onStartCall('video', chat.contactSlug)}
               aria-label="Görüntülü ara"
-              className="w-10 h-10 rounded-full flex items-center justify-center text-on-surface-variant hover:text-primary hover:bg-surface-container active:scale-95 transition-all cursor-pointer"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center text-on-surface-variant hover:text-primary hover:bg-surface-container active:scale-95 transition-all cursor-pointer"
             >
               <Video className="w-[19px] h-[19px]" />
             </button>
-            {onClearChat && (
+            <div className="relative" ref={headerMenuRef}>
               <button
                 type="button"
-                onClick={() => setClearConfirmOpen(true)}
-                aria-label="Sohbeti temizle"
-                className="w-10 h-10 rounded-full flex items-center justify-center text-on-surface-variant hover:text-primary hover:bg-surface-container active:scale-95 transition-all cursor-pointer"
+                onClick={() => setHeaderMenuOpen((v) => !v)}
+                aria-label="Sohbet seçenekleri"
+                aria-expanded={headerMenuOpen}
+                className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                  headerMenuOpen || searchOpen
+                    ? 'bg-surface-container-high text-primary'
+                    : 'text-on-surface-variant hover:text-white hover:bg-surface-container'
+                }`}
               >
-                <Trash2 className="w-[17px] h-[17px]" />
+                <MoreVertical className="w-[18px] h-[18px]" />
               </button>
-            )}
+              {headerMenuOpen && (
+                <div
+                  role="menu"
+                  className="skynet-dropdown-in absolute right-0 mt-2 w-48 rounded-[20px] bg-surface-container border border-outline-variant shadow-2xl p-1.5 z-40 flex flex-col gap-0.5"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      setSearchOpen((v) => !v);
+                      if (searchOpen) setSearchQuery('');
+                    }}
+                    className="flex items-center gap-2.5 px-3 py-2.5 rounded-[14px] text-[13px] text-white hover:bg-surface-container-high text-left cursor-pointer"
+                  >
+                    <Search className="w-4 h-4 text-on-surface-variant" />
+                    <span>{searchOpen ? 'Aramayı Kapat' : 'Sohbette Ara'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      onNavigate('contact-profile', chat.contactSlug);
+                    }}
+                    className="flex items-center gap-2.5 px-3 py-2.5 rounded-[14px] text-[13px] text-white hover:bg-surface-container-high text-left cursor-pointer"
+                  >
+                    <User className="w-4 h-4 text-on-surface-variant" />
+                    <span>Kişi Bilgisi</span>
+                  </button>
+                  {onClearChat && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setHeaderMenuOpen(false);
+                        setClearConfirmOpen(true);
+                      }}
+                      className="flex items-center gap-2.5 px-3 py-2.5 rounded-[14px] text-[13px] text-primary hover:bg-surface-container-high text-left cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      <span>Sohbeti Temizle</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
 

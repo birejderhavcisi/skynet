@@ -57,16 +57,30 @@ export function StoryViewerModal({
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [viewersOpen, setViewersOpen] = useState(false);
   const isPaused = manualPause || inputFocused || deleteConfirmOpen || viewersOpen;
-  const [progress, setProgress] = useState(0);
   const [replyText, setReplyText] = useState('');
   const [floatingEmojis, setFloatingEmojis] = useState<
     { id: number; emoji: string }[]
   >([]);
+  const activeBarRef = useRef<HTMLDivElement | null>(null);
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const dragStartRef = useRef<{ x: number; y: number; active: boolean; pointerId: number | null }>({
+    x: 0,
+    y: 0,
+    active: false,
+    pointerId: null,
+  });
+  const suppressTapRef = useRef(false);
   const lastTickRef = useRef<number>(performance.now());
   const elapsedRef = useRef<number>(0);
   const emojiTimersRef = useRef<number[]>([]);
   const handleNextRef = useRef<() => void>(() => {});
   const handlePrevRef = useRef<() => void>(() => {});
+  const onMarkSeenRef = useRef(onMarkSeen);
+  onMarkSeenRef.current = onMarkSeen;
+  const onStoryViewRef = useRef(onStoryView);
+  onStoryViewRef.current = onStoryView;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   // Keep indices inside bounds if stories list shrinks (e.g. after deleting an item)
   const safeUserIdx = Math.min(Math.max(0, userIdx), Math.max(0, stories.length - 1));
@@ -76,17 +90,26 @@ export function StoryViewerModal({
     Math.max(0, (currentUser?.items.length ?? 1) - 1)
   );
   const currentItem = currentUser?.items[safeItemIdx];
+  const currentUserId = currentUser?.id ?? '';
+  const currentUserIsSelf = Boolean(currentUser?.isSelf);
+  const currentItemId = currentItem?.id ?? '';
+
+  const setBarWidth = (pct: number) => {
+    if (activeBarRef.current) {
+      activeBarRef.current.style.width = `${Math.min(100, Math.max(0, pct))}%`;
+    }
+  };
 
   useEffect(() => {
     if (stories.length === 0) {
-      onClose();
+      onCloseRef.current();
     } else if (safeUserIdx !== userIdx) {
       setUserIdx(safeUserIdx);
       setItemIdx(0);
     } else if (currentUser && safeItemIdx !== itemIdx) {
       setItemIdx(safeItemIdx);
     }
-  }, [stories.length, safeUserIdx, userIdx, safeItemIdx, itemIdx, currentUser, onClose]);
+  }, [stories.length, safeUserIdx, userIdx, safeItemIdx, itemIdx, currentUser]);
 
   useEffect(() => {
     const timers = emojiTimersRef.current;
@@ -96,18 +119,18 @@ export function StoryViewerModal({
   }, []);
 
   useEffect(() => {
-    if (currentUser) {
-      onMarkSeen(currentUser.id);
-      if (!currentUser.isSelf && currentItem && onStoryView) {
-        onStoryView(currentItem.id);
+    if (currentUserId) {
+      onMarkSeenRef.current(currentUserId);
+      if (!currentUserIsSelf && currentItemId && onStoryViewRef.current) {
+        onStoryViewRef.current(currentItemId);
       }
     }
     elapsedRef.current = 0;
     lastTickRef.current = performance.now();
-    setProgress(0);
+    setBarWidth(0);
     setDeleteConfirmOpen(false);
     setViewersOpen(false);
-  }, [safeUserIdx, safeItemIdx, currentUser, currentItem, onMarkSeen, onStoryView]);
+  }, [safeUserIdx, safeItemIdx, currentUserId, currentUserIsSelf, currentItemId]);
 
   const handleNext = () => {
     if (!currentUser) return;
@@ -117,7 +140,7 @@ export function StoryViewerModal({
       setUserIdx(safeUserIdx + 1);
       setItemIdx(0);
     } else {
-      onClose();
+      onCloseRef.current();
     }
   };
 
@@ -125,7 +148,7 @@ export function StoryViewerModal({
     if (elapsedRef.current > 1200) {
       elapsedRef.current = 0;
       lastTickRef.current = performance.now();
-      setProgress(0);
+      setBarWidth(0);
       return;
     }
     if (safeItemIdx > 0) {
@@ -136,7 +159,7 @@ export function StoryViewerModal({
       setItemIdx(Math.max(0, prevUser.items.length - 1));
     } else {
       elapsedRef.current = 0;
-      setProgress(0);
+      setBarWidth(0);
     }
   };
 
@@ -144,13 +167,13 @@ export function StoryViewerModal({
   handlePrevRef.current = handlePrev;
 
   useEffect(() => {
-    if (isPaused || !currentUser || !currentItem) return;
+    if (isPaused || !currentItemId) return;
     let rafId = 0;
     lastTickRef.current = performance.now();
     const tick = (now: number) => {
       elapsedRef.current += now - lastTickRef.current;
       const pct = Math.min(100, (elapsedRef.current / STORY_DURATION_MS) * 100);
-      setProgress(pct);
+      setBarWidth(pct);
       if (elapsedRef.current >= STORY_DURATION_MS) {
         handleNextRef.current();
         return;
@@ -160,14 +183,14 @@ export function StoryViewerModal({
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [isPaused, safeUserIdx, safeItemIdx, currentUser, currentItem]);
+  }, [isPaused, safeUserIdx, safeItemIdx, currentItemId]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.key === 'Escape') {
         if (viewersOpen) setViewersOpen(false);
         else if (deleteConfirmOpen) setDeleteConfirmOpen(false);
-        else onClose();
+        else onCloseRef.current();
       }
       if (!deleteConfirmOpen && !viewersOpen) {
         if (e.key === 'ArrowRight') handleNextRef.current();
@@ -176,9 +199,90 @@ export function StoryViewerModal({
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, deleteConfirmOpen, viewersOpen]);
+  }, [deleteConfirmOpen, viewersOpen]);
 
   if (!currentUser || !currentItem) return null;
+
+  const resetCardTransform = () => {
+    if (cardRef.current) {
+      cardRef.current.style.transition = 'transform 180ms ease-out, opacity 180ms ease-out';
+      cardRef.current.style.transform = '';
+      cardRef.current.style.opacity = '';
+    }
+  };
+
+  const handleGestureStart = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (viewersOpen || deleteConfirmOpen || inputFocused) return;
+    const target = e.target as HTMLElement;
+    if (target.closest('input, form, textarea, [data-no-swipe="true"]')) return;
+    dragStartRef.current = {
+      x: e.clientX,
+      y: e.clientY,
+      active: true,
+      pointerId: e.pointerId,
+    };
+    suppressTapRef.current = false;
+    if (cardRef.current) {
+      cardRef.current.style.transition = 'none';
+    }
+  };
+
+  const handleGestureMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const start = dragStartRef.current;
+    if (!start.active || (start.pointerId !== null && e.pointerId !== start.pointerId)) return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    if (Math.abs(dx) > 12 || Math.abs(dy) > 12) {
+      suppressTapRef.current = true;
+    }
+    if (cardRef.current) {
+      if (dy > 10 && Math.abs(dy) > Math.abs(dx)) {
+        const clampedY = Math.min(dy, 220);
+        const fade = Math.max(0.45, 1 - clampedY / 360);
+        cardRef.current.style.transform = `translate3d(0, ${clampedY}px, 0) scale(${Math.max(0.92, 1 - clampedY / 1600)})`;
+        cardRef.current.style.opacity = String(fade);
+      } else if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) {
+        const clampedX = Math.max(-72, Math.min(72, dx * 0.45));
+        cardRef.current.style.transform = `translate3d(${clampedX}px, 0, 0)`;
+        cardRef.current.style.opacity = '1';
+      }
+    }
+  };
+
+  const handleGestureEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    const start = dragStartRef.current;
+    if (!start.active) return;
+    dragStartRef.current.active = false;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+
+    if (dy > 85 && Math.abs(dy) > Math.abs(dx)) {
+      if (cardRef.current) {
+        cardRef.current.style.transition = 'transform 160ms ease-in, opacity 160ms ease-in';
+        cardRef.current.style.transform = 'translate3d(0, 140px, 0) scale(0.94)';
+        cardRef.current.style.opacity = '0';
+      }
+      window.setTimeout(() => onCloseRef.current(), 110);
+      return;
+    }
+    resetCardTransform();
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+      if (dx < 0) {
+        handleNextRef.current();
+      } else {
+        if (safeItemIdx > 0) {
+          setItemIdx(safeItemIdx - 1);
+        } else if (safeUserIdx > 0) {
+          const prevUser = stories[safeUserIdx - 1];
+          setUserIdx(safeUserIdx - 1);
+          setItemIdx(Math.max(0, prevUser.items.length - 1));
+        } else {
+          elapsedRef.current = 0;
+          setBarWidth(0);
+        }
+      }
+    }
+  };
 
   const triggerEmoji = (emoji: string) => {
     const id = Date.now() + Math.random();
@@ -212,7 +316,7 @@ export function StoryViewerModal({
     setDeleteConfirmOpen(false);
     onDeleteStory(idToDelete);
     if (currentUser.items.length <= 1 && stories.length <= 1) {
-      onClose();
+      onCloseRef.current();
     }
   };
 
@@ -223,13 +327,23 @@ export function StoryViewerModal({
       aria-label="Hikaye Görüntüleyici"
       className="skynet-backdrop-in fixed inset-0 z-50 bg-black/95 flex items-center justify-center p-0 sm:p-4 lg:p-6"
     >
-      <div className="skynet-modal-in relative w-full h-full sm:max-w-[420px] sm:h-[88vh] sm:rounded-[28px] bg-background flex flex-col justify-between overflow-hidden sm:border sm:border-outline-variant shadow-2xl">
+      <div
+        ref={cardRef}
+        onPointerDown={handleGestureStart}
+        onPointerMove={handleGestureMove}
+        onPointerUp={handleGestureEnd}
+        onPointerCancel={() => {
+          dragStartRef.current.active = false;
+          resetCardTransform();
+        }}
+        className="skynet-modal-in relative w-full h-full sm:max-w-[420px] sm:h-[88vh] sm:rounded-[28px] bg-background flex flex-col justify-between overflow-hidden sm:border sm:border-outline-variant shadow-2xl touch-none select-none"
+      >
         {/* Full-Bleed Story Media */}
         <SafeImage
           src={currentItem.media}
           alt={`${currentUser.name} hikayesi`}
           fallbackLabel={currentUser.name}
-          className="absolute inset-0 w-full h-full object-cover select-none"
+          className="absolute inset-0 w-full h-full object-cover select-none pointer-events-none"
         />
 
         {/* Readability Scrims */}
@@ -246,13 +360,19 @@ export function StoryViewerModal({
         <div className="absolute inset-0 z-10 grid grid-cols-3">
           <button
             type="button"
-            onClick={handlePrev}
+            onClick={() => {
+              if (suppressTapRef.current) return;
+              handlePrev();
+            }}
             aria-label="Önceki hikaye"
             className="col-span-1 h-full focus:outline-none cursor-pointer"
           />
           <button
             type="button"
-            onClick={handleNext}
+            onClick={() => {
+              if (suppressTapRef.current) return;
+              handleNext();
+            }}
             aria-label="Sonraki hikaye"
             className="col-span-2 h-full focus:outline-none cursor-pointer"
           />
@@ -267,14 +387,10 @@ export function StoryViewerModal({
                 className="flex-1 h-[2.5px] rounded-full bg-white/30 overflow-hidden"
               >
                 <div
-                  className="h-full bg-white rounded-full"
+                  ref={idx === safeItemIdx ? activeBarRef : undefined}
+                  className="h-full bg-white rounded-full will-change-[width]"
                   style={{
-                    width:
-                      idx < safeItemIdx
-                        ? '100%'
-                        : idx === safeItemIdx
-                          ? `${progress}%`
-                          : '0%',
+                    width: idx < safeItemIdx ? '100%' : '0%',
                   }}
                 />
               </div>

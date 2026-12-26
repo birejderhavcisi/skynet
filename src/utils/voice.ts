@@ -13,6 +13,7 @@ function pickSupportedMimeType(): string | undefined {
   const candidates = [
     'audio/webm;codecs=opus',
     'audio/ogg;codecs=opus',
+    'audio/mp4;codecs=mp4a.40.2',
     'audio/mp4',
     'audio/webm',
   ];
@@ -80,18 +81,37 @@ export function useVoiceRecorder(onError: (message: string) => void) {
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-      });
+      let stream: MediaStream;
+      try {
+        // Disable aggressive echoCancellation/AGC which makes close-mic voice notes sound muffled or underwater
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
+            channelCount: 1,
+            sampleRate: 48000,
+          },
+        });
+      } catch {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
+          },
+        });
+      }
       const mimeType = pickSupportedMimeType();
-      const recorder = new MediaRecorder(stream, {
-        ...(mimeType ? { mimeType } : {}),
-        audioBitsPerSecond: 64000,
-      });
+      let recorder: MediaRecorder;
+      try {
+        recorder = new MediaRecorder(stream, {
+          ...(mimeType ? { mimeType } : {}),
+          audioBitsPerSecond: 80000,
+        });
+      } catch {
+        recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      }
 
       streamRef.current = stream;
       recorderRef.current = recorder;
@@ -104,7 +124,7 @@ export function useVoiceRecorder(onError: (message: string) => void) {
         }
       };
 
-      recorder.start(500);
+      recorder.start(250);
       setRecordingSeconds(0);
       setIsRecording(true);
 

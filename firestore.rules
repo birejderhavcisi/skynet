@@ -66,6 +66,7 @@ service cloud.firestore {
         && data.uid == userId
         && isValidId(data.uid)
         && isShortString(data.name, 1, 40)
+        && data.name.matches('.*\\S.*')
         && isValidHandle(data.handle)
         && isOptionalString(data, 'bio', 160)
         && isOptionalString(data, 'avatar', 200000)
@@ -406,6 +407,20 @@ service cloud.firestore {
         && request.auth.uid in get(/databases/$(database)/documents/dmThreads/$(threadId)).data.participantIds;
     }
 
+    function isBlockedBetween(uidA, uidB) {
+      return exists(/databases/$(database)/documents/users/$(uidA)/blockedBy/$(uidB))
+        || exists(/databases/$(database)/documents/users/$(uidB)/blockedBy/$(uidA));
+    }
+
+    function isDmNotBlocked(threadId) {
+      return !(
+        (get(/databases/$(database)/documents/dmThreads/$(threadId)).data.participantIds[0] == request.auth.uid
+          && isBlockedBetween(request.auth.uid, get(/databases/$(database)/documents/dmThreads/$(threadId)).data.participantIds[1]))
+        || (get(/databases/$(database)/documents/dmThreads/$(threadId)).data.participantIds[1] == request.auth.uid
+          && isBlockedBetween(request.auth.uid, get(/databases/$(database)/documents/dmThreads/$(threadId)).data.participantIds[0]))
+      );
+    }
+
     // ---- 1. Public User Profiles (zero PII) ----
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId);
@@ -420,10 +435,11 @@ service cloud.firestore {
         && isValidId(userId)
         && isValidUserPublic(incoming(), userId)
         && incoming().uid == existing().uid
+        && incoming().handle == existing().handle
         && incoming().createdAt == existing().createdAt
         && (!('lastSeenAt' in incoming()) || (('lastSeenAt' in existing()) && incoming().lastSeenAt == existing().lastSeenAt) || incoming().lastSeenAt == request.time)
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'handle', 'bio', 'avatar', 'status', 'isPublic', 'isOnline', 'lastSeenAt', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'bio', 'avatar', 'status', 'isPublic', 'isOnline', 'lastSeenAt', 'updatedAt']);
       allow delete: if isOwner(userId) && isValidId(userId);
 
       // Owner-only private settings & PII (email, blocked users, pinned lists)
@@ -486,6 +502,7 @@ service cloud.firestore {
               'fromUid' in incoming()
               && incoming().fromUid == request.auth.uid
               && incoming().unread == true
+              && !isBlockedBetween(request.auth.uid, userId)
             )
           );
         allow update: if isOwner(userId)
@@ -497,6 +514,29 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().diff(existing()).affectedKeys().hasOnly(['unread']);
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(notifId);
+      }
+
+      // Per-user block mirror so blocked users hide the blocker's profile picture and server rules reject DMs/calls/notifications
+      match /blockedBy/{blockerId} {
+        allow get: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(blockerId)
+          && (request.auth.uid == userId || request.auth.uid == blockerId);
+        allow list: if isOwner(userId) && existing().blockedId == request.auth.uid;
+        allow create, update: if isVerified()
+          && isValidId(userId)
+          && isValidId(blockerId)
+          && request.auth.uid == blockerId
+          && userId != blockerId
+          && incoming().keys().hasAll(['blockerId', 'blockedId', 'createdAt'])
+          && incoming().keys().hasOnly(['blockerId', 'blockedId', 'createdAt'])
+          && incoming().blockerId == blockerId
+          && incoming().blockedId == userId
+          && incoming().createdAt == request.time;
+        allow delete: if isVerified()
+          && isValidId(userId)
+          && isValidId(blockerId)
+          && request.auth.uid == blockerId;
       }
     }
 
@@ -743,7 +783,8 @@ service cloud.firestore {
           && incoming().senderId == request.auth.uid
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && isDmParticipant(threadId);
+          && isDmParticipant(threadId)
+          && isDmNotBlocked(threadId);
         allow update: if isVerified()
           && isValidId(threadId)
           && isValidId(messageId)
@@ -854,7 +895,8 @@ service cloud.firestore {
         && incoming().callerId == request.auth.uid
         && incoming().status == 'ringing'
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && !isBlockedBetween(incoming().callerId, incoming().calleeId);
       allow update: if isVerified()
         && isValidId(callId)
         && isValidCallSession(incoming(), callId)

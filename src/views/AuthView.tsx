@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
+  AtSign,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -18,7 +19,12 @@ type AuthTab = 'login' | 'signup' | 'reset';
 interface AuthViewProps {
   onGoogleLogin: () => Promise<void> | void;
   onEmailLogin: (email: string, password: string) => Promise<void> | void;
-  onEmailSignUp: (name: string, email: string, password: string) => Promise<void> | void;
+  onEmailSignUp: (
+    name: string,
+    email: string,
+    password: string,
+    username?: string
+  ) => Promise<void> | void;
   onPasswordReset: (email: string) => Promise<boolean>;
   onResendVerification?: () => Promise<boolean>;
   onRefreshVerification?: () => Promise<boolean>;
@@ -46,6 +52,7 @@ export function AuthView({
 }: AuthViewProps) {
   const [tab, setTab] = useState<AuthTab>('login');
   const [name, setName] = useState('');
+  const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -92,14 +99,24 @@ export function AuthView({
 
     if (tab === 'signup') {
       if (!name.trim()) {
-        setLocalError('Lütfen adını veya kullanıcı adını gir.');
+        setLocalError('İsim boş bırakılamaz.');
+        return;
+      }
+      const cleanHandle = username
+        .trim()
+        .replace(/^@+/, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9_.-]/g, '')
+        .slice(0, 30);
+      if (!cleanHandle || cleanHandle.length < 2) {
+        setLocalError('En az 2 karakterlik geçerli bir kullanıcı adı seç.');
         return;
       }
       if (password !== confirmPassword) {
         setLocalError('Şifreler eşleşmiyor.');
         return;
       }
-      await onEmailSignUp(name.trim(), cleanEmail, password);
+      await onEmailSignUp(name.trim(), cleanEmail, password, cleanHandle);
       return;
     }
 
@@ -271,19 +288,46 @@ export function AuthView({
 
             <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col gap-3">
               {tab === 'signup' && (
-                <div className="relative flex items-center">
-                  <UserIcon className="w-4 h-4 text-on-surface-variant absolute left-4 pointer-events-none" />
-                  <input
-                    type="text"
-                    required
-                    maxLength={40}
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Adın veya görünen ismin"
-                    autoComplete="name"
-                    className="w-full rounded-full bg-background border border-outline-variant pl-11 pr-4 py-3 text-[13px] text-white placeholder:text-on-surface-variant focus:outline-none focus:border-primary"
-                  />
-                </div>
+                <>
+                  <div className="relative flex items-center">
+                    <UserIcon className="w-4 h-4 text-on-surface-variant absolute left-4 pointer-events-none" />
+                    <input
+                      type="text"
+                      required
+                      maxLength={40}
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="Adın (görünen isim)"
+                      autoComplete="name"
+                      className="w-full rounded-full bg-background border border-outline-variant pl-11 pr-4 py-3 text-[13px] text-white placeholder:text-on-surface-variant focus:outline-none focus:border-primary"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <div className="relative flex items-center">
+                      <AtSign className="w-4 h-4 text-on-surface-variant absolute left-4 pointer-events-none" />
+                      <input
+                        type="text"
+                        required
+                        maxLength={30}
+                        value={username}
+                        onChange={(e) =>
+                          setUsername(
+                            e.target.value
+                              .replace(/^@+/, '')
+                              .toLowerCase()
+                              .replace(/[^a-z0-9_.-]/g, '')
+                          )
+                        }
+                        placeholder="kullaniciadi"
+                        autoComplete="username"
+                        className="w-full rounded-full bg-background border border-outline-variant pl-11 pr-4 py-3 text-[13px] text-white placeholder:text-on-surface-variant focus:outline-none focus:border-primary"
+                      />
+                    </div>
+                    <span className="text-[11px] text-on-surface-variant px-3">
+                      Kullanıcı adı ilk seçimden sonra değiştirilemez.
+                    </span>
+                  </div>
+                </>
               )}
 
               <div className="relative flex items-center">

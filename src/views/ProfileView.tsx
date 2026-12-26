@@ -8,14 +8,15 @@ import {
   ImagePlus,
   KeyRound,
   Laptop,
+  Lock,
   LogOut,
   Pencil,
   Shield,
   Smartphone,
+  Trash2,
   Users,
   X,
 } from 'lucide-react';
-import { AVATAR_PRESETS } from '../data/seed';
 import type {
   AppNotification,
   ProfileState,
@@ -33,6 +34,8 @@ interface ProfileViewProps {
   notifications: AppNotification[];
   onMarkAllNotificationsRead: () => void;
   onMarkNotificationRead?: (id: string) => void;
+  onDeleteNotification?: (id: string) => void;
+  onClearAllNotifications?: () => void;
   onOpenNotification?: (item: AppNotification) => void;
   onNavigate: (route: RouteName, targetId?: string) => void;
   onUpdateProfile: (patch: Partial<ProfileState>) => void;
@@ -62,6 +65,8 @@ export function ProfileView({
   notifications,
   onMarkAllNotificationsRead,
   onMarkNotificationRead,
+  onDeleteNotification,
+  onClearAllNotifications,
   onOpenNotification,
   onNavigate,
   onUpdateProfile,
@@ -105,30 +110,29 @@ export function ProfileView({
   }, [editOpen, signOutOpen]);
 
   const [draftName, setDraftName] = useState(profile.name);
-  const [draftHandle, setDraftHandle] = useState(profile.handle);
   const [draftBio, setDraftBio] = useState(profile.bio);
   const [draftAvatar, setDraftAvatar] = useState(profile.avatar);
+  const [nameError, setNameError] = useState<string | null>(null);
 
   const openEdit = () => {
     setDraftName(profile.name);
-    setDraftHandle(profile.handle);
     setDraftBio(profile.bio);
     setDraftAvatar(profile.avatar);
+    setNameError(null);
     setEditOpen(true);
   };
 
   const saveEdit = (e: React.FormEvent) => {
     e.preventDefault();
-    const rawHandle = draftHandle
-      .trim()
-      .toLowerCase()
-      .replace(/^@+/, '')
-      .replace(/[^a-z0-9._-]/g, '');
-    const nextHandle = rawHandle ? `@${rawHandle.slice(0, 24)}` : profile.handle;
+    const cleanName = draftName.trim();
+    if (!cleanName) {
+      setNameError('İsim boş bırakılamaz.');
+      return;
+    }
+    setNameError(null);
     onUpdateProfile({
-      name: draftName.trim() || profile.name,
-      handle: nextHandle,
-      bio: draftBio.trim() || profile.bio,
+      name: cleanName,
+      bio: draftBio.trim(),
       avatar: draftAvatar,
     });
     setEditOpen(false);
@@ -158,6 +162,8 @@ export function ProfileView({
         notifications={notifications}
         onMarkAllRead={onMarkAllNotificationsRead}
         onMarkNotificationRead={onMarkNotificationRead}
+        onDeleteNotification={onDeleteNotification}
+        onClearAllNotifications={onClearAllNotifications}
         onOpenNotification={onOpenNotification}
         onNavigate={onNavigate}
         pageTitle="Profil"
@@ -653,31 +659,14 @@ export function ProfileView({
             <div className="flex flex-col items-center gap-3">
               <SafeImage
                 src={draftAvatar}
-                alt={draftName}
-                fallbackLabel={draftName}
+                alt={draftName || profile.name}
+                fallbackLabel={draftName.trim() || profile.name}
                 className="w-20 h-20 rounded-full object-cover border-2 border-primary"
               />
-              <div className="flex flex-wrap items-center justify-center gap-2.5">
-                {AVATAR_PRESETS.map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => setDraftAvatar(preset.src)}
-                    className={`w-10 h-10 rounded-full overflow-hidden border-2 transition-all cursor-pointer shrink-0 ${
-                      draftAvatar === preset.src
-                        ? 'border-primary scale-105'
-                        : 'border-transparent opacity-75 hover:opacity-100'
-                    }`}
-                  >
-                    <SafeImage
-                      src={preset.src}
-                      alt={preset.label}
-                      className="w-full h-full object-cover"
-                    />
-                  </button>
-                ))}
-                <label className="w-10 h-10 rounded-full bg-surface-container border border-outline-variant hover:border-primary flex items-center justify-center text-white cursor-pointer shrink-0">
-                  <ImagePlus className="w-4 h-4" />
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <label className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-surface-container border border-outline-variant hover:border-primary text-[12px] font-medium text-white cursor-pointer transition-colors">
+                  <ImagePlus className="w-4 h-4 text-primary" />
+                  <span>{draftAvatar ? 'Fotoğrafı Değiştir' : 'Fotoğraf Yükle'}</span>
                   <input
                     type="file"
                     accept="image/*"
@@ -685,6 +674,16 @@ export function ProfileView({
                     className="hidden"
                   />
                 </label>
+                {draftAvatar && (
+                  <button
+                    type="button"
+                    onClick={() => setDraftAvatar('')}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-surface-container border border-outline-variant hover:border-primary text-[12px] font-medium text-on-surface-variant hover:text-primary cursor-pointer transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Kaldır</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -699,28 +698,44 @@ export function ProfileView({
                 <input
                   id="edit-name"
                   type="text"
+                  required
                   maxLength={32}
                   value={draftName}
-                  onChange={(e) => setDraftName(e.target.value)}
-                  className="w-full rounded-full bg-surface-container border border-outline-variant px-4 py-3 text-[13px] text-white focus:outline-none focus:border-primary"
+                  onChange={(e) => {
+                    setDraftName(e.target.value);
+                    if (nameError && e.target.value.trim()) setNameError(null);
+                  }}
+                  placeholder="Görünen adın"
+                  className={`w-full rounded-full bg-surface-container border px-4 py-3 text-[13px] text-white focus:outline-none ${
+                    nameError
+                      ? 'border-primary'
+                      : 'border-outline-variant focus:border-primary'
+                  }`}
                 />
+                {nameError && (
+                  <span className="text-[11px] text-primary px-2">{nameError}</span>
+                )}
               </div>
               <div className="flex flex-col gap-1">
                 <label
                   htmlFor="edit-handle"
-                  className="text-[12px] text-on-surface-variant px-1"
+                  className="text-[12px] text-on-surface-variant px-1 flex items-center gap-1.5"
                 >
-                  Kullanıcı Adı
+                  <Lock className="w-3 h-3" />
+                  <span>Kullanıcı Adı</span>
                 </label>
                 <input
                   id="edit-handle"
                   type="text"
-                  maxLength={25}
-                  value={draftHandle}
-                  onChange={(e) => setDraftHandle(e.target.value)}
-                  placeholder="@kullaniciadi"
-                  className="w-full rounded-full bg-surface-container border border-outline-variant px-4 py-3 text-[13px] text-white focus:outline-none focus:border-primary"
+                  value={profile.handle}
+                  readOnly
+                  disabled
+                  aria-describedby="handle-lock-hint"
+                  className="w-full rounded-full bg-surface-container/60 border border-outline-variant/60 px-4 py-3 text-[13px] text-on-surface-variant cursor-not-allowed"
                 />
+                <span id="handle-lock-hint" className="text-[11px] text-on-surface-variant px-2">
+                  Kullanıcı adı ilk seçimde sabitlenir ve değiştirilemez.
+                </span>
               </div>
               <div className="flex flex-col gap-1">
                 <label
