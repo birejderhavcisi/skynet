@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Globe,
   ImagePlus,
   Loader2,
   LocateFixed,
@@ -8,6 +9,7 @@ import {
   Minimize2,
   RotateCw,
   Send,
+  Star,
   Undo2,
   X,
   ZoomIn,
@@ -19,6 +21,7 @@ import { MAX_CHAT_IMAGE_CHARS } from '../../utils/image';
 interface StoryCreatorModalProps {
   onClose: () => void;
   onPublish: (item: StoryItem) => void;
+  closeFriendsCount?: number;
 }
 
 type FitMode = 'cover' | 'contain';
@@ -171,6 +174,7 @@ async function reverseGeocodeLabel(lat: number, lng: number): Promise<string> {
 export function StoryCreatorModal({
   onClose,
   onPublish,
+  closeFriendsCount = 0,
 }: StoryCreatorModalProps) {
   const [sourceMedia, setSourceMedia] = useState<string | null>(null);
   const [imgSize, setImgSize] = useState<{ w: number; h: number }>({ w: 1, h: 1 });
@@ -179,6 +183,7 @@ export function StoryCreatorModal({
   const [locationOpen, setLocationOpen] = useState(false);
   const [locating, setLocating] = useState(false);
   const [caption, setCaption] = useState('');
+  const [audience, setAudience] = useState<'all' | 'close_friends'>('all');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
 
@@ -348,6 +353,7 @@ export function StoryCreatorModal({
         music: '',
         location: location.trim(),
         caption: caption.trim(),
+        audience,
       });
     } catch (err) {
       setErrorMsg(
@@ -650,6 +656,39 @@ export function StoryCreatorModal({
                 <span>Konumumu Bul</span>
               </button>
             </div>
+          )}
+
+          {/* Audience Toggle */}
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setAudience('all')}
+              className={`h-9 px-3 rounded-full border text-[12px] font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                audience === 'all'
+                  ? 'bg-primary/20 border-primary text-white'
+                  : 'bg-surface-container border-outline-variant text-on-surface-variant hover:text-white'
+              }`}
+            >
+              <Globe className="w-3.5 h-3.5 shrink-0" />
+              <span>Herkese Açık</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setAudience('close_friends')}
+              className={`h-9 px-3 rounded-full border text-[12px] font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                audience === 'close_friends'
+                  ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
+                  : 'bg-surface-container border-outline-variant text-on-surface-variant hover:text-white'
+              }`}
+            >
+              <Star className="w-3.5 h-3.5 shrink-0" />
+              <span>Yakın ({closeFriendsCount})</span>
+            </button>
+          </div>
+          {audience === 'close_friends' && closeFriendsCount === 0 && (
+            <p className="text-[11px] text-emerald-300/90 text-center -mt-1">
+              Listen boş — profilinden yakın arkadaş ekleyebilirsin.
+            </p>
           )}
 
           {/* Caption & Publish */}

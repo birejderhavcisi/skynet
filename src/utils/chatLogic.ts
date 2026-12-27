@@ -346,3 +346,63 @@ export function splitTextWithLinks(text: string): TextSegment[] {
   return segments;
 }
 
+/**
+ * Returns true when two epoch-ms timestamps fall on the same local calendar day.
+ */
+export function isSameCalendarDay(aMs: number, bMs: number): boolean {
+  const a = new Date(aMs);
+  const b = new Date(bMs);
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
+/**
+ * Formats a concise Turkish date divider label for chat timelines.
+ */
+export function getMessageDateLabel(createdAtMs: number, nowMs = Date.now()): string {
+  if (!createdAtMs || !Number.isFinite(createdAtMs)) return '';
+  if (isSameCalendarDay(createdAtMs, nowMs)) return 'Bugün';
+  const yesterday = new Date(nowMs);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (isSameCalendarDay(createdAtMs, yesterday.getTime())) return 'Dün';
+  const d = new Date(createdAtMs);
+  const months = [
+    'Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran',
+    'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık',
+  ];
+  const nowYear = new Date(nowMs).getFullYear();
+  return d.getFullYear() === nowYear
+    ? `${d.getDate()} ${months[d.getMonth()]}`
+    : `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+/**
+ * Checks whether a local time HH:MM window (including overnight ranges like 23:00-08:00) is active.
+ */
+export function isQuietHoursActive(
+  config: { enabled: boolean; start: string; end: string },
+  now: Date = new Date()
+): boolean {
+  if (!config.enabled) return false;
+  const parseMinutes = (hhmm: string): number | null => {
+    const match = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
+    if (!match) return null;
+    const h = Number(match[1]);
+    const m = Number(match[2]);
+    if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+    return h * 60 + m;
+  };
+  const startMin = parseMinutes(config.start);
+  const endMin = parseMinutes(config.end);
+  if (startMin === null || endMin === null || startMin === endMin) return false;
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  if (startMin < endMin) {
+    return nowMin >= startMin && nowMin < endMin;
+  }
+  return nowMin >= startMin || nowMin < endMin;
+}
+
+

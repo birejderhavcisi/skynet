@@ -1,18 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  MessageCircle,
   Mic,
   MicOff,
   MonitorOff,
   MonitorUp,
   PhoneOff,
   RefreshCw,
+  Send,
   Video,
   VideoOff,
   Volume1,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
-import type { ContactProfile, ProfileState } from '../types';
+import type { ChatMessage, ContactProfile, ProfileState } from '../types';
 import { SafeImage } from '../components/SkyNetLogo';
 import {
   ICE_SERVERS,
@@ -44,6 +47,8 @@ interface CallViewProps {
   initialOffer?: CallSdpPayload | null;
   onEndCall: (reason?: string, meta?: CallEndMeta) => void;
   onShowToast: (msg: string) => void;
+  messages?: ChatMessage[];
+  onSendMessage?: (text: string) => void;
 }
 
 type CallStatus = 'connecting' | 'ringing' | 'active' | 'ended';
@@ -58,6 +63,8 @@ export function CallView({
   initialOffer,
   onEndCall,
   onShowToast,
+  messages = [],
+  onSendMessage,
 }: CallViewProps) {
   const [seconds, setSeconds] = useState(0);
   const [callStatus, setCallStatus] = useState<CallStatus>(
@@ -75,6 +82,15 @@ export function CallView({
   const [audioBlocked, setAudioBlocked] = useState(false);
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
   const [screenSharing, setScreenSharing] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatInput, setChatInput] = useState('');
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (chatOpen) {
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [chatOpen, messages.length]);
 
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const dataChannelRef = useRef<RTCDataChannel | null>(null);
@@ -1463,6 +1479,95 @@ export function CallView({
         </>
       )}
 
+      {chatOpen && onSendMessage && (
+        <div
+          role="dialog"
+          aria-label="Arama içi sohbet"
+          className="skynet-sheet-up fixed bottom-28 right-4 left-4 sm:left-auto sm:w-80 z-40 rounded-[24px] bg-surface-elevated/95 backdrop-blur-xl border border-white/15 shadow-2xl flex flex-col overflow-hidden max-h-[46vh]"
+        >
+          <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <MessageCircle className="w-4 h-4 text-primary shrink-0" />
+              <span className="text-[13px] font-semibold text-white truncate">
+                {contact.name} ile sohbet
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setChatOpen(false)}
+              aria-label="Sohbeti kapat"
+              className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="flex-1 min-h-[120px] max-h-[260px] overflow-y-auto no-scrollbar p-3 flex flex-col gap-2">
+            {messages.length === 0 ? (
+              <p className="text-[12px] text-white/60 text-center py-6">
+                Arama sırasında buradan mesaj yazabilirsin.
+              </p>
+            ) : (
+              messages.slice(-20).map((msg) => {
+                const isMe = msg.sender === 'me';
+                const label =
+                  msg.text ||
+                  (msg.type === 'image'
+                    ? 'Fotoğraf'
+                    : msg.type === 'voice'
+                      ? 'Sesli mesaj'
+                      : msg.docName || 'Mesaj');
+                return (
+                  <div
+                    key={msg.id}
+                    className={`flex ${isMe ? 'justify-end' : 'justify-start'}`}
+                  >
+                    <div
+                      className={`max-w-[85%] rounded-[14px] px-3 py-1.5 text-[12px] leading-[17px] ${
+                        isMe
+                          ? 'bg-primary text-white rounded-br-[4px]'
+                          : 'bg-white/10 text-white rounded-bl-[4px]'
+                      }`}
+                    >
+                      <p className="whitespace-pre-wrap break-words">{label}</p>
+                      <span className="block text-[9px] opacity-65 mt-0.5 text-right tabular-nums">
+                        {msg.time}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+            <div ref={chatEndRef} />
+          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const cleaned = chatInput.trim();
+              if (!cleaned) return;
+              onSendMessage(cleaned);
+              setChatInput('');
+            }}
+            className="p-2.5 border-t border-white/10 flex items-center gap-2"
+          >
+            <input
+              type="text"
+              value={chatInput}
+              onChange={(e) => setChatInput(e.target.value)}
+              placeholder="Mesaj yaz..."
+              className="flex-1 rounded-full bg-white/10 border border-white/15 px-3.5 py-2 text-[12px] text-white placeholder:text-white/50 focus:outline-none focus:border-primary"
+            />
+            <button
+              type="submit"
+              disabled={!chatInput.trim()}
+              aria-label="Gönder"
+              className="w-9 h-9 rounded-full bg-primary hover:bg-primary-hover disabled:opacity-45 text-white flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <Send className="w-3.5 h-3.5" />
+            </button>
+          </form>
+        </div>
+      )}
+
       <div className="relative z-10 px-6 pb-[max(2.5rem,env(safe-area-inset-bottom))] pt-6 flex flex-col items-center gap-3.5">
         {(muted || !speaker || (mode === 'video' && !videoEnabled)) && (
           <div
@@ -1569,6 +1674,22 @@ export function CallView({
               <VolumeX className="w-5 h-5" />
             )}
           </button>
+
+          {onSendMessage && (
+            <button
+              type="button"
+              onClick={() => setChatOpen((v) => !v)}
+              aria-label={chatOpen ? 'Sohbeti kapat' : 'Mesaj yaz'}
+              title={chatOpen ? 'Sohbeti kapat' : 'Arama içi mesajlar'}
+              className={`w-12 h-12 rounded-full flex items-center justify-center active:scale-95 transition-all cursor-pointer ${
+                chatOpen
+                  ? 'bg-primary text-white'
+                  : 'bg-white/15 text-white hover:bg-white/25'
+              }`}
+            >
+              <MessageCircle className="w-5 h-5" />
+            </button>
+          )}
 
           <button
             type="button"

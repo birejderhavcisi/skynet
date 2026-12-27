@@ -3,6 +3,7 @@ import {
   MessageCircle,
   MessageSquareText,
   Plus,
+  Search,
   User,
 } from 'lucide-react';
 import type { ChatThreadSummary, ProfileState, Room, RouteName } from '../types';
@@ -19,6 +20,7 @@ interface DesktopSidebarProps {
   onNavigate: (route: RouteName, targetId?: string) => void;
   onOpenCreateRoom: () => void;
   onOpenNewChat: () => void;
+  onOpenGlobalSearch?: () => void;
 }
 
 const STATUS_DOT: Record<ProfileState['status'], string> = {
@@ -38,6 +40,7 @@ export function DesktopSidebar({
   onNavigate,
   onOpenCreateRoom,
   onOpenNewChat,
+  onOpenGlobalSearch,
 }: DesktopSidebarProps) {
   const totalUnread = chats.reduce((sum, c) => sum + c.unreadCount, 0);
 
@@ -51,7 +54,7 @@ export function DesktopSidebar({
   return (
     <aside className="hidden lg:flex flex-col w-72 xl:w-80 shrink-0 h-dvh sticky top-0 bg-surface-elevated border-r border-outline-variant">
       {/* Brand */}
-      <div className="px-6 pt-6 pb-5 flex items-center gap-3">
+      <div className="px-6 pt-6 pb-5 flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => onNavigate('home')}
@@ -62,6 +65,17 @@ export function DesktopSidebar({
             SkyNet
           </span>
         </button>
+        {onOpenGlobalSearch && (
+          <button
+            type="button"
+            onClick={onOpenGlobalSearch}
+            aria-label="Global arama"
+            title="Tüm sohbet ve odalarda ara"
+            className="w-9 h-9 rounded-full bg-surface-container border border-outline-variant hover:border-primary text-on-surface-variant hover:text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+          >
+            <Search className="w-4 h-4 text-primary" />
+          </button>
+        )}
       </div>
 
       {/* Primary Navigation */}

@@ -1,22 +1,29 @@
 import { useEffect, useState } from 'react';
 import {
+  Archive,
   Bell,
+  Check,
   ChevronDown,
   ChevronUp,
   Cloud,
   ExternalLink,
   Eye,
+  History,
   ImagePlus,
   KeyRound,
   Laptop,
   Lock,
   LogOut,
+  Moon,
   Music2,
   Palette,
   Pencil,
   Play,
   Shield,
+  Sliders,
   Smartphone,
+  Sparkles,
+  Star,
   Trash2,
   Users,
   Volume2,
@@ -29,15 +36,21 @@ import type {
   ChatWallpaperId,
   ProfileState,
   RouteName,
+  StoryItem,
   UserStatusOption,
 } from '../types';
+import type { CloudDirectoryUser } from '../components/modals/NewChatModal';
 import { Header } from '../components/Header';
 import { PWAInstallButton } from '../components/PWAUI';
 import { SafeImage } from '../components/SkyNetLogo';
 import { compressImageToDataUrl } from '../utils/image';
 import { isIosSafariNotStandalone } from '../utils/notifications';
 import { RINGTONE_OPTIONS, previewRingtone } from '../utils/ringtone';
-import { ACCENT_THEMES, CHAT_WALLPAPERS } from '../utils/preferences';
+import {
+  ACCENT_THEMES,
+  CHAT_WALLPAPERS,
+  type QuietHoursConfig,
+} from '../utils/preferences';
 
 interface ProfileViewProps {
   profile: ProfileState;
@@ -69,6 +82,17 @@ interface ProfileViewProps {
   mutedRoomLabels?: { id: string; label: string }[];
   onUnmuteChat?: (id: string) => void;
   onUnmuteRoom?: (id: string) => void;
+  cloudUsers?: CloudDirectoryUser[];
+  onToggleCloseFriend?: (uid: string) => void;
+  quietHours?: QuietHoursConfig;
+  onChangeQuietHours?: (next: QuietHoursConfig) => void;
+  pinEnabled?: boolean;
+  onSetPin?: (pin: string) => Promise<void>;
+  onDisablePin?: () => void;
+  onLockNow?: () => void;
+  archivedStories?: StoryItem[];
+  onOpenArchivedStory?: (item: StoryItem) => void;
+  onToggleStoryHighlight?: (storyId: string, isHighlight: boolean, title?: string) => void;
 }
 
 const STATUS_OPTIONS: { value: UserStatusOption; dot: string }[] = [
@@ -108,16 +132,45 @@ export function ProfileView({
   mutedRoomLabels = [],
   onUnmuteChat,
   onUnmuteRoom,
+  cloudUsers = [],
+  onToggleCloseFriend,
+  quietHours = { enabled: false, start: '23:00', end: '07:00' },
+  onChangeQuietHours,
+  pinEnabled = false,
+  onSetPin,
+  onDisablePin,
+  onLockNow,
+  archivedStories = [],
+  onOpenArchivedStory,
+  onToggleStoryHighlight,
 }: ProfileViewProps) {
   const [editOpen, setEditOpen] = useState(false);
   const [signOutOpen, setSignOutOpen] = useState(false);
+  const [statusOpen, setStatusOpen] = useState(false);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [ringtoneOpen, setRingtoneOpen] = useState(false);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const [sessionsOpen, setSessionsOpen] = useState(false);
   const [blockedOpen, setBlockedOpen] = useState(false);
   const [mutedOpen, setMutedOpen] = useState(false);
+  const [closeFriendsOpen, setCloseFriendsOpen] = useState(false);
+  const [pinOpen, setPinOpen] = useState(false);
+  const [pinInput, setPinInput] = useState('');
+  const [pinConfirm, setPinConfirm] = useState('');
+  const [pinBusy, setPinBusy] = useState(false);
+  const [statusNoteDraft, setStatusNoteDraft] = useState(profile.statusNote ?? '');
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [passwordBusy, setPasswordBusy] = useState(false);
+
+  const highlightedStories = archivedStories.filter((s) => s.isHighlight);
+
+  useEffect(() => {
+    setStatusNoteDraft(profile.statusNote ?? '');
+  }, [profile.statusNote]);
 
   useEffect(() => {
     if (!editOpen && !signOutOpen) return;
@@ -235,33 +288,206 @@ export function ProfileView({
             </button>
           </section>
 
-          {/* Status Selector */}
-          <section className="flex flex-col gap-3">
-            <h3 className="text-[14px] font-semibold text-white px-1">Durum</h3>
-            <div className="grid grid-cols-2 gap-2.5">
-              {STATUS_OPTIONS.map((opt) => {
-                const active = profile.status === opt.value;
-                return (
+          {/* Status & Note Dropdown */}
+          <div className="rounded-[24px] bg-surface-container border border-outline-variant overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setStatusOpen((v) => !v)}
+              className="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-surface-container-high/50 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span className={`w-3 h-3 rounded-full shrink-0 ${currentDot}`} />
+                <div className="min-w-0">
+                  <p className="text-[14px] font-medium text-white">Durum ve Not</p>
+                  <p className="text-[12px] text-on-surface-variant truncate">
+                    {profile.status}
+                    {profile.statusNote ? ` · “${profile.statusNote}”` : ' · Özel not ekle'}
+                  </p>
+                </div>
+              </div>
+              {statusOpen ? (
+                <ChevronUp className="w-5 h-5 text-on-surface-variant shrink-0" />
+              ) : (
+                <ChevronDown className="w-5 h-5 text-on-surface-variant shrink-0" />
+              )}
+            </button>
+            {statusOpen && (
+              <div className="px-5 pb-5 pt-3 border-t border-outline-variant flex flex-col gap-3 skynet-dropdown-in">
+                <div className="grid grid-cols-2 gap-2.5">
+                  {STATUS_OPTIONS.map((opt) => {
+                    const active = profile.status === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => {
+                          onUpdateProfile({ status: opt.value });
+                          onShowToast(`Durum: ${opt.value}`);
+                        }}
+                        className={`flex items-center gap-2.5 px-4 py-3 rounded-[18px] border text-[13px] font-medium transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-surface-container-high border-primary text-white'
+                            : 'bg-background/60 border-outline-variant text-on-surface-variant hover:text-white'
+                        }`}
+                      >
+                        <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${opt.dot}`} />
+                        <span className="truncate">{opt.value}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    onUpdateProfile({ statusNote: statusNoteDraft.trim().slice(0, 80) });
+                    onShowToast(
+                      statusNoteDraft.trim() ? 'Durum notu güncellendi' : 'Durum notu temizlendi'
+                    );
+                  }}
+                  className="flex items-center gap-2 pt-1"
+                >
+                  <input
+                    type="text"
+                    maxLength={80}
+                    value={statusNoteDraft}
+                    onChange={(e) => setStatusNoteDraft(e.target.value)}
+                    placeholder="Özel durum notu yaz (ör. Kahve molasında)..."
+                    className="flex-1 rounded-full bg-background border border-outline-variant px-4 py-2.5 text-[13px] text-white placeholder:text-on-surface-variant focus:outline-none focus:border-primary"
+                  />
                   <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => {
-                      onUpdateProfile({ status: opt.value });
-                      onShowToast(`Durum: ${opt.value}`);
-                    }}
-                    className={`flex items-center gap-2.5 px-4 py-3 rounded-[18px] border text-[13px] font-medium transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-surface-container-high border-primary text-white'
-                        : 'bg-surface-container border-outline-variant text-on-surface-variant hover:text-white'
-                    }`}
+                    type="submit"
+                    className="px-4 py-2.5 rounded-full bg-primary hover:bg-primary-hover text-white text-[12px] font-semibold shrink-0 cursor-pointer"
                   >
-                    <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${opt.dot}`} />
-                    <span className="truncate">{opt.value}</span>
+                    Kaydet
                   </button>
-                );
-              })}
-            </div>
-          </section>
+                </form>
+              </div>
+            )}
+          </div>
+
+          {/* Story Highlights & Archive Dropdown */}
+          <div className="rounded-[24px] bg-surface-container border border-outline-variant overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setArchiveOpen((v) => !v)}
+              className="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-surface-container-high/50 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <Sparkles className="w-[18px] h-[18px] text-highlight-yellow shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-[14px] font-medium text-white">
+                    Öne Çıkanlar & Hikaye Arşivi
+                  </p>
+                  <p className="text-[12px] text-on-surface-variant tabular-nums">
+                    {highlightedStories.length} öne çıkan · {archivedStories.length} hikaye
+                  </p>
+                </div>
+              </div>
+              {archiveOpen ? (
+                <ChevronUp className="w-5 h-5 text-on-surface-variant shrink-0" />
+              ) : (
+                <ChevronDown className="w-5 h-5 text-on-surface-variant shrink-0" />
+              )}
+            </button>
+            {archiveOpen && (
+              <div className="px-5 pb-5 pt-3 border-t border-outline-variant flex flex-col gap-4 skynet-dropdown-in">
+                {highlightedStories.length > 0 && (
+                  <div className="flex flex-col gap-2">
+                    <p className="text-[12px] font-medium text-highlight-yellow flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Profilde Öne Çıkanlar</span>
+                    </p>
+                    <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+                      {highlightedStories.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => onOpenArchivedStory?.(item)}
+                          className="flex flex-col items-center gap-1.5 shrink-0 w-[68px] cursor-pointer"
+                        >
+                          <span className="p-0.5 rounded-full bg-gradient-to-tr from-highlight-yellow to-primary">
+                            <span className="block p-0.5 rounded-full bg-background">
+                              <SafeImage
+                                src={item.media}
+                                alt={item.highlightTitle || item.caption || 'Öne çıkan'}
+                                fallbackLabel={profile.name}
+                                className="w-12 h-12 rounded-full object-cover"
+                              />
+                            </span>
+                          </span>
+                          <span className="text-[11px] text-white/85 truncate max-w-full">
+                            {item.highlightTitle || item.caption || 'Öne Çıkan'}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-col gap-2">
+                  <p className="text-[12px] font-medium text-on-surface-variant flex items-center gap-1.5">
+                    <History className="w-3.5 h-3.5" />
+                    <span>Hikaye Arşivi ({archivedStories.length})</span>
+                  </p>
+                  {archivedStories.length === 0 ? (
+                    <p className="text-[13px] text-on-surface-variant py-2">
+                      Paylaştığın hikayeler süresi dolsa bile burada güvenle arşivlenir.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5 max-h-64 overflow-y-auto no-scrollbar">
+                      {archivedStories.map((item) => (
+                        <div
+                          key={item.id}
+                          className="group relative aspect-[9/14] rounded-[14px] overflow-hidden border border-outline-variant bg-background"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => onOpenArchivedStory?.(item)}
+                            className="w-full h-full block cursor-pointer"
+                          >
+                            <SafeImage
+                              src={item.media}
+                              alt={item.caption || 'Arşiv hikayesi'}
+                              fallbackLabel={profile.name}
+                              className="w-full h-full object-cover"
+                            />
+                            <div
+                              aria-hidden="true"
+                              className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/85 to-transparent"
+                            />
+                            <span className="absolute bottom-1.5 left-1.5 right-1.5 text-[10px] text-white/85 truncate text-left">
+                              {item.highlightTitle || item.time}
+                            </span>
+                          </button>
+                          {onToggleStoryHighlight && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onToggleStoryHighlight(item.id, !item.isHighlight, item.highlightTitle)
+                              }
+                              aria-label={item.isHighlight ? 'Öne çıkanlardan kaldır' : 'Öne çıkar'}
+                              title={item.isHighlight ? 'Öne çıkanlardan kaldır' : 'Öne çıkar'}
+                              className={`absolute top-1.5 right-1.5 w-7 h-7 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+                                item.isHighlight
+                                  ? 'bg-highlight-yellow text-background'
+                                  : 'bg-black/65 text-white hover:bg-primary'
+                              }`}
+                            >
+                              {item.isHighlight ? (
+                                <Sparkles className="w-3.5 h-3.5" />
+                              ) : (
+                                <Archive className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
 
           {/* Cloud Account / Google Sync */}
           <section className="rounded-[24px] bg-surface-container border border-outline-variant p-5 flex items-center justify-between gap-4">
@@ -298,140 +524,243 @@ export function ProfileView({
             )}
           </section>
 
-          {/* Preferences Toggles */}
+          {/* Preferences & Notifications Dropdown */}
           <section className="flex flex-col gap-3">
             <h3 className="text-[14px] font-semibold text-white px-1">Ayarlar</h3>
-            <div className="rounded-[24px] bg-surface-container border border-outline-variant divide-y divide-outline-variant overflow-hidden">
-              {(
-                [
-                  {
-                    key: 'notificationsEnabled',
-                    label: 'Bildirimler',
-                    desc: 'Mesaj ve oda duyuruları',
-                    icon: Bell,
-                  },
-                  {
-                    key: 'roomInvitesEnabled',
-                    label: 'Oda Davetleri',
-                    desc: 'Arkadaşlarından davet al',
-                    icon: Users,
-                  },
-                  {
-                    key: 'readReceiptsEnabled',
-                    label: 'Okundu Bilgisi',
-                    desc: 'Mesajları okuduğunda göster',
-                    icon: Shield,
-                  },
-                  {
-                    key: 'lastSeenVisible',
-                    label: 'Son Görülme Bilgisi',
-                    desc: 'Çevrimiçi ve son görülme saatini paylaş',
-                    icon: Eye,
-                  },
-                  {
-                    key: 'callSoundEnabled',
-                    label: 'Gelen Arama Sesi',
-                    desc: 'Arama geldiğinde zil sesi ve titreşim çal',
-                    icon: profile.callSoundEnabled ? Volume2 : VolumeX,
-                  },
-                ] as const
-              ).map((item) => {
-                const Icon = item.icon;
-                const enabled = profile[item.key];
-                return (
-                  <div
-                    key={item.key}
-                    className="flex items-center justify-between gap-4 px-5 py-4"
-                  >
-                    <div className="flex items-center gap-3.5 min-w-0">
-                      <Icon className="w-[18px] h-[18px] text-on-surface-variant shrink-0" />
-                      <div className="min-w-0">
-                        <p className="text-[14px] font-medium text-white truncate">
-                          {item.label}
-                        </p>
-                        <p className="text-[12px] text-on-surface-variant truncate">
-                          {item.desc}
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={enabled}
-                      onClick={() => {
-                        const nextVal = !enabled;
-                        onUpdateProfile({ [item.key]: nextVal } as Partial<ProfileState>);
-                        if (
-                          item.key === 'notificationsEnabled' &&
-                          nextVal &&
-                          notificationPermission === 'default' &&
-                          onRequestNotificationPermission
-                        ) {
-                          void onRequestNotificationPermission();
-                        }
-                      }}
-                      className={`w-12 h-7 rounded-full p-1 transition-colors cursor-pointer shrink-0 ${
-                        enabled ? 'bg-primary' : 'bg-outline-variant'
-                      }`}
-                    >
-                      <span
-                        className={`block w-5 h-5 rounded-full bg-white transition-transform ${
-                          enabled ? 'translate-x-5' : 'translate-x-0'
-                        }`}
-                      />
-                    </button>
-                  </div>
-                );
-              })}
 
-              {profile.notificationsEnabled && (
-                <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 bg-surface-container-high/35">
-                  <p className="text-[12px] text-on-surface-variant flex-1 min-w-[180px]">
-                    {notificationPermission === 'granted'
-                      ? 'Uygulama içi ve telefon bildirimleri açık'
-                      : notificationPermission === 'denied'
-                        ? 'Tarayıcı bildirim izni engellenmiş (cihaz/tarayıcı ayarlarından aç)'
-                        : notificationPermission === 'unsupported'
-                          ? isIosSafariNotStandalone()
-                            ? 'iPhone’da telefon bildirimi için: Paylaş → Ana Ekrana Ekle'
-                            : 'Bu tarayıcı sistem bildirimlerini desteklemiyor (uygulama içi bildirimler açık)'
-                          : 'Telefonuna uyarı düşmesi için bildirim izni ver'}
-                  </p>
-                  <div className="flex items-center gap-2 shrink-0">
-                    {notificationPermission === 'default' && onRequestNotificationPermission && (
-                      <button
-                        type="button"
-                        onClick={() => void onRequestNotificationPermission()}
-                        className="px-3.5 py-1.5 rounded-full bg-primary hover:bg-primary-hover text-white text-[12px] font-medium whitespace-nowrap cursor-pointer"
-                      >
-                        İzin Ver
-                      </button>
-                    )}
-                    {onSendTestNotification && (
-                      <button
-                        type="button"
-                        onClick={onSendTestNotification}
-                        className="px-3.5 py-1.5 rounded-full bg-surface-container border border-outline-variant hover:border-primary text-white text-[12px] font-medium whitespace-nowrap cursor-pointer"
-                      >
-                        Test Gönder
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Ringtone Selector */}
-              <div className="px-5 py-4 flex flex-col gap-3">
+            <div className="rounded-[24px] bg-surface-container border border-outline-variant overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setSettingsOpen((v) => !v)}
+                className="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-surface-container-high/50 transition-colors cursor-pointer"
+              >
                 <div className="flex items-center gap-3 min-w-0">
-                  <Music2 className="w-[18px] h-[18px] text-on-surface-variant shrink-0" />
+                  <Sliders className="w-[18px] h-[18px] text-primary shrink-0" />
                   <div className="min-w-0">
-                    <p className="text-[14px] font-medium text-white truncate">Arama Zil Sesi</p>
+                    <p className="text-[14px] font-medium text-white">
+                      Bildirimler & Genel Tercihler
+                    </p>
                     <p className="text-[12px] text-on-surface-variant truncate">
-                      Gelen aramalarda çalacak sesi seç
+                      {profile.notificationsEnabled ? 'Bildirimler açık' : 'Bildirimler kapalı'}
+                      {quietHours.enabled ? ` · Sessiz (${quietHours.start}-${quietHours.end})` : ''}
                     </p>
                   </div>
                 </div>
-                <div className="flex flex-col gap-2">
+                {settingsOpen ? (
+                  <ChevronUp className="w-5 h-5 text-on-surface-variant shrink-0" />
+                ) : (
+                  <ChevronDown className="w-5 h-5 text-on-surface-variant shrink-0" />
+                )}
+              </button>
+
+              {settingsOpen && (
+                <div className="border-t border-outline-variant divide-y divide-outline-variant skynet-dropdown-in">
+                  {(
+                    [
+                      {
+                        key: 'notificationsEnabled',
+                        label: 'Bildirimler',
+                        desc: 'Mesaj ve oda duyuruları',
+                        icon: Bell,
+                      },
+                      {
+                        key: 'roomInvitesEnabled',
+                        label: 'Oda Davetleri',
+                        desc: 'Arkadaşlarından davet al',
+                        icon: Users,
+                      },
+                      {
+                        key: 'readReceiptsEnabled',
+                        label: 'Okundu Bilgisi',
+                        desc: 'Mesajları okuduğunda göster',
+                        icon: Shield,
+                      },
+                      {
+                        key: 'lastSeenVisible',
+                        label: 'Son Görülme Bilgisi',
+                        desc: 'Çevrimiçi ve son görülme saatini paylaş',
+                        icon: Eye,
+                      },
+                      {
+                        key: 'callSoundEnabled',
+                        label: 'Gelen Arama Sesi',
+                        desc: 'Arama geldiğinde zil sesi ve titreşim çal',
+                        icon: profile.callSoundEnabled ? Volume2 : VolumeX,
+                      },
+                    ] as const
+                  ).map((item) => {
+                    const Icon = item.icon;
+                    const enabled = profile[item.key];
+                    return (
+                      <div
+                        key={item.key}
+                        className="flex items-center justify-between gap-4 px-5 py-4"
+                      >
+                        <div className="flex items-center gap-3.5 min-w-0">
+                          <Icon className="w-[18px] h-[18px] text-on-surface-variant shrink-0" />
+                          <div className="min-w-0">
+                            <p className="text-[14px] font-medium text-white truncate">
+                              {item.label}
+                            </p>
+                            <p className="text-[12px] text-on-surface-variant truncate">
+                              {item.desc}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={enabled}
+                          onClick={() => {
+                            const nextVal = !enabled;
+                            onUpdateProfile({ [item.key]: nextVal } as Partial<ProfileState>);
+                            if (
+                              item.key === 'notificationsEnabled' &&
+                              nextVal &&
+                              notificationPermission === 'default' &&
+                              onRequestNotificationPermission
+                            ) {
+                              void onRequestNotificationPermission();
+                            }
+                          }}
+                          className={`w-12 h-7 rounded-full p-1 transition-colors cursor-pointer shrink-0 ${
+                            enabled ? 'bg-primary' : 'bg-outline-variant'
+                          }`}
+                        >
+                          <span
+                            className={`block w-5 h-5 rounded-full bg-white transition-transform ${
+                              enabled ? 'translate-x-5' : 'translate-x-0'
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    );
+                  })}
+
+                  {profile.notificationsEnabled && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 bg-surface-container-high/35">
+                      <p className="text-[12px] text-on-surface-variant flex-1 min-w-[180px]">
+                        {notificationPermission === 'granted'
+                          ? 'Uygulama içi ve telefon bildirimleri açık'
+                          : notificationPermission === 'denied'
+                            ? 'Tarayıcı bildirim izni engellenmiş (cihaz/tarayıcı ayarlarından aç)'
+                            : notificationPermission === 'unsupported'
+                              ? isIosSafariNotStandalone()
+                                ? 'iPhone’da telefon bildirimi için: Paylaş → Ana Ekrana Ekle'
+                                : 'Bu tarayıcı sistem bildirimlerini desteklemiyor (uygulama içi bildirimler açık)'
+                              : 'Telefonuna uyarı düşmesi için bildirim izni ver'}
+                      </p>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {notificationPermission === 'default' && onRequestNotificationPermission && (
+                          <button
+                            type="button"
+                            onClick={() => void onRequestNotificationPermission()}
+                            className="px-3.5 py-1.5 rounded-full bg-primary hover:bg-primary-hover text-white text-[12px] font-medium whitespace-nowrap cursor-pointer"
+                          >
+                            İzin Ver
+                          </button>
+                        )}
+                        {onSendTestNotification && (
+                          <button
+                            type="button"
+                            onClick={onSendTestNotification}
+                            className="px-3.5 py-1.5 rounded-full bg-surface-container border border-outline-variant hover:border-primary text-white text-[12px] font-medium whitespace-nowrap cursor-pointer"
+                          >
+                            Test Gönder
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {onChangeQuietHours && (
+                    <div className="px-5 py-4 flex flex-col gap-3">
+                      <div className="flex items-center justify-between gap-4">
+                        <div className="flex items-center gap-3.5 min-w-0">
+                          <Moon className="w-[18px] h-[18px] text-highlight-yellow shrink-0" />
+                          <div className="min-w-0">
+                            <p className="text-[14px] font-medium text-white truncate">
+                              Sessiz Saatler (Rahatsız Etmeyin)
+                            </p>
+                            <p className="text-[12px] text-on-surface-variant truncate">
+                              Bu aralıkta bildirim sesi ve uyarılar susturulur
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={quietHours.enabled}
+                          onClick={() =>
+                            onChangeQuietHours({ ...quietHours, enabled: !quietHours.enabled })
+                          }
+                          className={`w-12 h-7 rounded-full p-1 transition-colors cursor-pointer shrink-0 ${
+                            quietHours.enabled ? 'bg-primary' : 'bg-outline-variant'
+                          }`}
+                        >
+                          <span
+                            className={`block w-5 h-5 rounded-full bg-white transition-transform ${
+                              quietHours.enabled ? 'translate-x-5' : 'translate-x-0'
+                            }`}
+                          />
+                        </button>
+                      </div>
+                      {quietHours.enabled && (
+                        <div className="grid grid-cols-2 gap-2.5 pt-1">
+                          <label className="flex flex-col gap-1 text-[11px] text-on-surface-variant">
+                            <span>Başlangıç</span>
+                            <input
+                              type="time"
+                              value={quietHours.start}
+                              onChange={(e) =>
+                                onChangeQuietHours({ ...quietHours, start: e.target.value })
+                              }
+                              className="rounded-[12px] bg-background border border-outline-variant px-3 py-2 text-[13px] text-white focus:outline-none focus:border-primary"
+                            />
+                          </label>
+                          <label className="flex flex-col gap-1 text-[11px] text-on-surface-variant">
+                            <span>Bitiş</span>
+                            <input
+                              type="time"
+                              value={quietHours.end}
+                              onChange={(e) =>
+                                onChangeQuietHours({ ...quietHours, end: e.target.value })
+                              }
+                              className="rounded-[12px] bg-background border border-outline-variant px-3 py-2 text-[13px] text-white focus:outline-none focus:border-primary"
+                            />
+                          </label>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Ringtone Selector Dropdown */}
+            <div className="rounded-[24px] bg-surface-container border border-outline-variant overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setRingtoneOpen((v) => !v)}
+                className="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-surface-container-high/50 transition-colors cursor-pointer"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <Music2 className="w-[18px] h-[18px] text-on-surface-variant shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-[14px] font-medium text-white">Arama Zil Sesi</p>
+                    <p className="text-[12px] text-on-surface-variant truncate">
+                      {RINGTONE_OPTIONS.find((r) => r.id === profile.ringtoneId)?.label || 'Seçili'}
+                    </p>
+                  </div>
+                </div>
+                {ringtoneOpen ? (
+                  <ChevronUp className="w-5 h-5 text-on-surface-variant shrink-0" />
+                ) : (
+                  <ChevronDown className="w-5 h-5 text-on-surface-variant shrink-0" />
+                )}
+              </button>
+              {ringtoneOpen && (
+                <div className="px-5 pb-4 pt-3 border-t border-outline-variant flex flex-col gap-2 skynet-dropdown-in">
                   {RINGTONE_OPTIONS.map((opt) => {
                     const active = profile.ringtoneId === opt.id;
                     return (
@@ -478,85 +807,106 @@ export function ProfileView({
                     );
                   })}
                 </div>
-              </div>
+              )}
             </div>
-          </section>
 
-          {/* Appearance & Chat Theme */}
-          {(onChangeAccentTheme || onChangeChatWallpaper) && (
-            <section className="flex flex-col gap-3">
-              <h3 className="text-[14px] font-semibold text-white px-1 flex items-center gap-2">
-                <Palette className="w-4 h-4 text-primary" />
-                <span>Görünüm & Sohbet Teması</span>
-              </h3>
-              <div className="rounded-[24px] bg-surface-container border border-outline-variant p-5 flex flex-col gap-4">
-                {onChangeAccentTheme && (
-                  <div className="flex flex-col gap-2.5">
-                    <p className="text-[13px] font-medium text-white">Neon Vurgu Rengi</p>
-                    <div className="flex flex-wrap gap-2">
-                      {ACCENT_THEMES.map((theme) => {
-                        const active = accentTheme === theme.id;
-                        return (
-                          <button
-                            key={theme.id}
-                            type="button"
-                            onClick={() => {
-                              onChangeAccentTheme(theme.id);
-                              onShowToast(`Tema: ${theme.label}`);
-                            }}
-                            className={`inline-flex items-center gap-2 px-3 py-2 rounded-full border text-[12px] font-medium transition-colors cursor-pointer ${
-                              active
-                                ? 'bg-surface-container-high border-white text-white'
-                                : 'bg-background/60 border-outline-variant text-on-surface-variant hover:text-white'
-                            }`}
-                          >
-                            <span
-                              className="w-3.5 h-3.5 rounded-full shrink-0"
-                              style={{ backgroundColor: theme.color }}
-                            />
-                            <span>{theme.label}</span>
-                          </button>
-                        );
-                      })}
+            {/* Appearance & Chat Theme Dropdown */}
+            {(onChangeAccentTheme || onChangeChatWallpaper) && (
+              <div className="rounded-[24px] bg-surface-container border border-outline-variant overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setAppearanceOpen((v) => !v)}
+                  className="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-surface-container-high/50 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Palette className="w-[18px] h-[18px] text-primary shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-[14px] font-medium text-white">
+                        Görünüm & Sohbet Teması
+                      </p>
+                      <p className="text-[12px] text-on-surface-variant truncate">
+                        {ACCENT_THEMES.find((t) => t.id === accentTheme)?.label || 'Neon'} ·{' '}
+                        {CHAT_WALLPAPERS.find((w) => w.id === chatWallpaper)?.label || 'Gece'}
+                      </p>
                     </div>
                   </div>
-                )}
+                  {appearanceOpen ? (
+                    <ChevronUp className="w-5 h-5 text-on-surface-variant shrink-0" />
+                  ) : (
+                    <ChevronDown className="w-5 h-5 text-on-surface-variant shrink-0" />
+                  )}
+                </button>
+                {appearanceOpen && (
+                  <div className="px-5 pb-5 pt-3 border-t border-outline-variant flex flex-col gap-4 skynet-dropdown-in">
+                    {onChangeAccentTheme && (
+                      <div className="flex flex-col gap-2.5">
+                        <p className="text-[13px] font-medium text-white">Neon Vurgu Rengi</p>
+                        <div className="flex flex-wrap gap-2">
+                          {ACCENT_THEMES.map((theme) => {
+                            const active = accentTheme === theme.id;
+                            return (
+                              <button
+                                key={theme.id}
+                                type="button"
+                                onClick={() => {
+                                  onChangeAccentTheme(theme.id);
+                                  onShowToast(`Tema: ${theme.label}`);
+                                }}
+                                className={`inline-flex items-center gap-2 px-3 py-2 rounded-full border text-[12px] font-medium transition-colors cursor-pointer ${
+                                  active
+                                    ? 'bg-surface-container-high border-white text-white'
+                                    : 'bg-background/60 border-outline-variant text-on-surface-variant hover:text-white'
+                                }`}
+                              >
+                                <span
+                                  className="w-3.5 h-3.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: theme.color }}
+                                />
+                                <span>{theme.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
 
-                {onChangeChatWallpaper && (
-                  <div className="flex flex-col gap-2.5 pt-2 border-t border-outline-variant/60">
-                    <p className="text-[13px] font-medium text-white">Sohbet Arka Planı</p>
-                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                      {CHAT_WALLPAPERS.map((wp) => {
-                        const active = chatWallpaper === wp.id;
-                        return (
-                          <button
-                            key={wp.id}
-                            type="button"
-                            onClick={() => {
-                              onChangeChatWallpaper(wp.id);
-                              onShowToast(`Arka plan: ${wp.label}`);
-                            }}
-                            className={`flex flex-col items-center gap-1.5 p-2 rounded-[16px] border transition-colors cursor-pointer ${
-                              active
-                                ? 'border-primary bg-primary/10'
-                                : 'border-outline-variant hover:border-outline'
-                            }`}
-                          >
-                            <span
-                              className={`w-full h-10 rounded-[10px] border border-outline-variant/70 ${wp.className}`}
-                            />
-                            <span className="text-[11px] font-medium text-white truncate max-w-full">
-                              {wp.label}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
+                    {onChangeChatWallpaper && (
+                      <div className="flex flex-col gap-2.5 pt-2 border-t border-outline-variant/60">
+                        <p className="text-[13px] font-medium text-white">Sohbet Arka Planı</p>
+                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                          {CHAT_WALLPAPERS.map((wp) => {
+                            const active = chatWallpaper === wp.id;
+                            return (
+                              <button
+                                key={wp.id}
+                                type="button"
+                                onClick={() => {
+                                  onChangeChatWallpaper(wp.id);
+                                  onShowToast(`Arka plan: ${wp.label}`);
+                                }}
+                                className={`flex flex-col items-center gap-1.5 p-2 rounded-[16px] border transition-colors cursor-pointer ${
+                                  active
+                                    ? 'border-primary bg-primary/10'
+                                    : 'border-outline-variant hover:border-outline'
+                                }`}
+                              >
+                                <span
+                                  className={`w-full h-10 rounded-[10px] border border-outline-variant/70 ${wp.className}`}
+                                />
+                                <span className="text-[11px] font-medium text-white truncate max-w-full">
+                                  {wp.label}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
-            </section>
-          )}
+            )}
+          </section>
 
           {/* Privacy & Security */}
           <section className="flex flex-col gap-3">
@@ -683,6 +1033,185 @@ export function ProfileView({
               )}
             </div>
 
+            {/* Close Friends List for Stories */}
+            {onToggleCloseFriend && (
+              <div className="rounded-[24px] bg-surface-container border border-outline-variant overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setCloseFriendsOpen((v) => !v)}
+                  className="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-surface-container-high/50 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Star className="w-[18px] h-[18px] text-emerald-400 shrink-0" />
+                    <div>
+                      <p className="text-[14px] font-medium text-white">
+                        Yakın Arkadaşlar (Story)
+                      </p>
+                      <p className="text-[12px] text-on-surface-variant tabular-nums">
+                        {profile.closeFriends.length} kişi seçili
+                      </p>
+                    </div>
+                  </div>
+                  {closeFriendsOpen ? (
+                    <ChevronUp className="w-5 h-5 text-on-surface-variant" />
+                  ) : (
+                    <ChevronDown className="w-5 h-5 text-on-surface-variant" />
+                  )}
+                </button>
+                {closeFriendsOpen && (
+                  <div className="px-5 pb-4 pt-2 border-t border-outline-variant flex flex-col gap-2 max-h-64 overflow-y-auto no-scrollbar">
+                    {cloudUsers.length === 0 ? (
+                      <p className="text-[13px] text-on-surface-variant py-2">
+                        Listelenecek başka kullanıcı bulunamadı.
+                      </p>
+                    ) : (
+                      cloudUsers.map((person) => {
+                        const selected = profile.closeFriends.includes(person.uid);
+                        return (
+                          <button
+                            key={person.uid}
+                            type="button"
+                            onClick={() => onToggleCloseFriend(person.uid)}
+                            className="flex items-center justify-between gap-3 py-2 text-left cursor-pointer"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <SafeImage
+                                src={person.avatar}
+                                alt={person.name}
+                                fallbackLabel={person.name}
+                                className="w-9 h-9 rounded-full object-cover shrink-0"
+                              />
+                              <div className="min-w-0">
+                                <p className="text-[13px] font-medium text-white truncate">
+                                  {person.name}
+                                </p>
+                                <p className="text-[11px] text-on-surface-variant truncate">
+                                  {person.handle}
+                                </p>
+                              </div>
+                            </div>
+                            <span
+                              className={`w-6 h-6 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
+                                selected
+                                  ? 'bg-emerald-500 border-emerald-400 text-white'
+                                  : 'border-outline-variant text-transparent'
+                              }`}
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                            </span>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* App PIN Lock */}
+            {onSetPin && onDisablePin && (
+              <div className="rounded-[24px] bg-surface-container border border-outline-variant overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setPinOpen((v) => !v)}
+                  className="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-surface-container-high/50 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Lock className="w-[18px] h-[18px] text-primary shrink-0" />
+                    <div>
+                      <p className="text-[14px] font-medium text-white">
+                        Uygulama PIN Kilidi
+                      </p>
+                      <p className="text-[12px] text-on-surface-variant">
+                        {pinEnabled ? '4 haneli koruma aktif' : 'Kapalı · Sohbetleri PIN ile koru'}
+                      </p>
+                    </div>
+                  </div>
+                  {pinOpen ? (
+                    <ChevronUp className="w-5 h-5 text-on-surface-variant" />
+                  ) : (
+                    <ChevronDown className="w-5 h-5 text-on-surface-variant" />
+                  )}
+                </button>
+                {pinOpen && (
+                  <div className="px-5 pb-5 pt-3 border-t border-outline-variant flex flex-col gap-3">
+                    {pinEnabled ? (
+                      <div className="grid grid-cols-2 gap-2">
+                        {onLockNow && (
+                          <button
+                            type="button"
+                            onClick={onLockNow}
+                            className="py-2.5 rounded-full bg-surface-container-high border border-outline-variant hover:border-primary text-white text-[13px] font-medium cursor-pointer"
+                          >
+                            Şimdi Kilitle
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onDisablePin();
+                            setPinOpen(false);
+                          }}
+                          className="py-2.5 rounded-full bg-primary/15 border border-primary/40 hover:bg-primary hover:text-white text-primary text-[13px] font-semibold cursor-pointer"
+                        >
+                          Kilidi Kaldır
+                        </button>
+                      </div>
+                    ) : (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (!/^\d{4}$/.test(pinInput)) {
+                            onShowToast('PIN tam 4 rakam olmalı.');
+                            return;
+                          }
+                          if (pinInput !== pinConfirm) {
+                            onShowToast('PIN kodları eşleşmiyor.');
+                            return;
+                          }
+                          setPinBusy(true);
+                          void onSetPin(pinInput)
+                            .then(() => {
+                              setPinInput('');
+                              setPinConfirm('');
+                              setPinOpen(false);
+                            })
+                            .finally(() => setPinBusy(false));
+                        }}
+                        className="flex flex-col gap-2.5"
+                      >
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          maxLength={4}
+                          value={pinInput}
+                          onChange={(e) => setPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                          placeholder="Yeni 4 haneli PIN"
+                          className="w-full rounded-full bg-background border border-outline-variant px-4 py-2.5 text-[13px] text-white placeholder:text-on-surface-variant focus:outline-none focus:border-primary"
+                        />
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          maxLength={4}
+                          value={pinConfirm}
+                          onChange={(e) => setPinConfirm(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                          placeholder="PIN tekrar"
+                          className="w-full rounded-full bg-background border border-outline-variant px-4 py-2.5 text-[13px] text-white placeholder:text-on-surface-variant focus:outline-none focus:border-primary"
+                        />
+                        <button
+                          type="submit"
+                          disabled={pinBusy}
+                          className="w-full py-2.5 rounded-full bg-primary hover:bg-primary-hover disabled:opacity-60 text-white text-[13px] font-semibold cursor-pointer"
+                        >
+                          {pinBusy ? 'Kaydediliyor...' : 'PIN Kilidini Etkinleştir'}
+                        </button>
+                      </form>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Password & Account Security */}
             <div className="rounded-[24px] bg-surface-container border border-outline-variant overflow-hidden">
               <button
@@ -790,70 +1319,84 @@ export function ProfileView({
               )}
             </div>
 
-            {/* Active Sessions */}
-            <div className="rounded-[24px] bg-surface-container border border-outline-variant p-5 flex flex-col gap-3">
-              <div className="flex items-center justify-between">
-                <p className="text-[14px] font-medium text-white">
-                  Aktif Oturumlar
-                </p>
-                <span className="text-[12px] text-on-surface-variant tabular-nums">
-                  {profile.sessions.length} cihaz
-                </span>
-              </div>
-              {profile.sessions.length === 0 ? (
-                <p className="text-[13px] text-on-surface-variant">
-                  Kayıtlı oturum bulunamadı.
-                </p>
-              ) : (
-                <div className="flex flex-col gap-3">
-                  {profile.sessions.map((sess) => {
-                    const mobile =
-                      sess.isMobile ??
-                      /iphone|ipad|android/i.test(sess.device);
-                    return (
-                      <div
-                        key={sess.id}
-                        className="flex items-center justify-between gap-3"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <span
-                            className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
-                              sess.isCurrent
-                                ? 'bg-status-connected/15 text-status-connected'
-                                : 'bg-surface-container-high text-on-surface-variant'
-                            }`}
-                          >
-                            {mobile ? (
-                              <Smartphone className="w-4 h-4" />
-                            ) : (
-                              <Laptop className="w-4 h-4" />
-                            )}
-                          </span>
-                          <div className="min-w-0">
-                            <p className="text-[13px] font-medium text-white truncate">
-                              {sess.device}
-                            </p>
-                            <p className="text-[12px] text-on-surface-variant truncate">
-                              {sess.location} · {sess.status}
-                            </p>
+            {/* Active Sessions Dropdown */}
+            <div className="rounded-[24px] bg-surface-container border border-outline-variant overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setSessionsOpen((v) => !v)}
+                className="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-surface-container-high/50 transition-colors cursor-pointer"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <Smartphone className="w-[18px] h-[18px] text-status-connected shrink-0" />
+                  <div>
+                    <p className="text-[14px] font-medium text-white">Aktif Oturumlar</p>
+                    <p className="text-[12px] text-on-surface-variant tabular-nums">
+                      {profile.sessions.length} cihaz
+                    </p>
+                  </div>
+                </div>
+                {sessionsOpen ? (
+                  <ChevronUp className="w-5 h-5 text-on-surface-variant shrink-0" />
+                ) : (
+                  <ChevronDown className="w-5 h-5 text-on-surface-variant shrink-0" />
+                )}
+              </button>
+              {sessionsOpen && (
+                <div className="px-5 pb-5 pt-3 border-t border-outline-variant flex flex-col gap-3 skynet-dropdown-in">
+                  {profile.sessions.length === 0 ? (
+                    <p className="text-[13px] text-on-surface-variant">
+                      Kayıtlı oturum bulunamadı.
+                    </p>
+                  ) : (
+                    profile.sessions.map((sess) => {
+                      const mobile =
+                        sess.isMobile ??
+                        /iphone|ipad|android/i.test(sess.device);
+                      return (
+                        <div
+                          key={sess.id}
+                          className="flex items-center justify-between gap-3"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span
+                              className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
+                                sess.isCurrent
+                                  ? 'bg-status-connected/15 text-status-connected'
+                                  : 'bg-surface-container-high text-on-surface-variant'
+                              }`}
+                            >
+                              {mobile ? (
+                                <Smartphone className="w-4 h-4" />
+                              ) : (
+                                <Laptop className="w-4 h-4" />
+                              )}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-[13px] font-medium text-white truncate">
+                                {sess.device}
+                              </p>
+                              <p className="text-[12px] text-on-surface-variant truncate">
+                                {sess.location} · {sess.status}
+                              </p>
+                            </div>
                           </div>
+                          {sess.isCurrent ? (
+                            <span className="px-2.5 py-1 rounded-full bg-status-connected/15 text-status-connected text-[11px] font-medium shrink-0">
+                              Aktif
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => onEndSession(sess.id)}
+                              className="px-3 py-1.5 rounded-full bg-surface-container-high border border-outline-variant hover:border-primary text-[12px] text-primary whitespace-nowrap shrink-0 cursor-pointer"
+                            >
+                              Sonlandır
+                            </button>
+                          )}
                         </div>
-                        {sess.isCurrent ? (
-                          <span className="px-2.5 py-1 rounded-full bg-status-connected/15 text-status-connected text-[11px] font-medium shrink-0">
-                            Aktif
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => onEndSession(sess.id)}
-                            className="px-3 py-1.5 rounded-full bg-surface-container-high border border-outline-variant hover:border-primary text-[12px] text-primary whitespace-nowrap shrink-0 cursor-pointer"
-                          >
-                            Sonlandır
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
+                      );
+                    })
+                  )}
                 </div>
               )}
             </div>

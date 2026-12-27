@@ -48,16 +48,25 @@ export const MAX_CHAT_IMAGE_CHARS = 480000;
  * Compresses a chat photo progressively so it stays crisp and guaranteed
  * to fit cleanly inside a Firestore message document.
  */
-export async function compressImageForChat(file: File): Promise<string> {
-  const attempts: [number, number][] = [
-    [1024, 0.84],
-    [820, 0.76],
-    [640, 0.66],
-    [480, 0.58],
-  ];
+export async function compressImageForChat(
+  file: File,
+  maxChars = MAX_CHAT_IMAGE_CHARS
+): Promise<string> {
+  const attempts: [number, number][] = maxChars <= 220000
+    ? [
+        [720, 0.72],
+        [560, 0.62],
+        [440, 0.54],
+      ]
+    : [
+        [1024, 0.84],
+        [820, 0.76],
+        [640, 0.66],
+        [480, 0.58],
+      ];
   for (const [maxDim, quality] of attempts) {
     const dataUrl = await compressImageToDataUrl(file, maxDim, quality);
-    if (dataUrl.length <= MAX_CHAT_IMAGE_CHARS) {
+    if (dataUrl.length <= maxChars) {
       return dataUrl;
     }
   }

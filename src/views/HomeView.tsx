@@ -39,6 +39,7 @@ interface HomeViewProps {
   onOpenStoryCreator: () => void;
   onOpenCreateRoom: () => void;
   onOpenNewChat: () => void;
+  onOpenGlobalSearch?: () => void;
   onStartCloudChat?: (person: CloudDirectoryUser) => void;
   readReceiptsEnabled?: boolean;
   currentUid?: string | null;
@@ -71,6 +72,7 @@ export function HomeView({
   onOpenStoryCreator,
   onOpenCreateRoom,
   onOpenNewChat,
+  onOpenGlobalSearch,
   onStartCloudChat,
   readReceiptsEnabled = true,
   currentUid,
@@ -165,6 +167,18 @@ export function HomeView({
                   className="w-full rounded-full bg-surface-container border border-outline-variant pl-11 pr-4 py-3 text-[13px] text-white placeholder:text-on-surface-variant focus:outline-none focus:border-primary transition-colors"
                 />
               </div>
+
+              {onOpenGlobalSearch && (
+                <button
+                  type="button"
+                  onClick={onOpenGlobalSearch}
+                  aria-label="Global arama"
+                  title="Tüm sohbet ve odalarda ara"
+                  className="inline-flex items-center justify-center w-11 h-11 rounded-full bg-surface-container border border-outline-variant text-on-surface-variant hover:text-white hover:border-primary transition-all active:scale-95 cursor-pointer shrink-0"
+                >
+                  <Search className="w-[18px] h-[18px]" />
+                </button>
+              )}
 
               <div className="relative shrink-0" ref={filterRef}>
                 <button
@@ -270,6 +284,7 @@ export function HomeView({
               {displayStories.map((story) => {
                 const actualIndex = stories.findIndex((s) => s.id === story.id);
                 const seen = seenStoryIds.includes(story.id);
+                const isCloseFriends = story.items.some((it) => it.audience === 'close_friends');
                 return (
                   <button
                     key={story.id}
@@ -281,7 +296,9 @@ export function HomeView({
                       className={`w-14 h-14 rounded-full p-[2.5px] transition-all ${
                         seen
                           ? 'bg-outline-variant'
-                          : 'bg-gradient-to-tr from-[#7A0033] via-primary to-[#FF66A3] shadow-[0_0_12px_rgba(255,0,102,0.32)]'
+                          : isCloseFriends
+                            ? 'bg-gradient-to-tr from-emerald-600 via-emerald-400 to-lime-300 shadow-[0_0_12px_rgba(52,211,153,0.38)]'
+                            : 'bg-gradient-to-tr from-[#7A0033] via-primary to-[#FF66A3] shadow-[0_0_12px_rgba(255,0,102,0.32)]'
                       }`}
                     >
                       <span className="block w-full h-full rounded-full p-[2px] bg-background overflow-hidden">

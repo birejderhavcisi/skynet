@@ -1,9 +1,13 @@
 import { useState } from 'react';
 import {
+  Archive,
+  ArchiveRestore,
   ArrowRight,
   Bookmark,
   Check,
   CheckCheck,
+  Mail,
+  MailOpen,
   MessageCircle,
   Phone,
   PhoneIncoming,
@@ -34,6 +38,9 @@ interface ChatsViewProps {
   onOpenNewChat: () => void;
   onStartCloudChat?: (person: CloudDirectoryUser) => void;
   onTogglePinChat?: (chatId: string) => void;
+  onToggleArchiveChat?: (chatId: string) => void;
+  onToggleManualUnread?: (chatId: string) => void;
+  onOpenGlobalSearch?: () => void;
   readReceiptsEnabled?: boolean;
   currentUid?: string | null;
   callHistory?: CallSessionRecord[];
@@ -43,7 +50,7 @@ interface ChatsViewProps {
   drafts?: Record<string, string>;
 }
 
-type ChatFilter = 'all' | 'unread' | 'online';
+type ChatFilter = 'all' | 'unread' | 'online' | 'archived';
 type MainSection = 'chats' | 'calls';
 
 function formatCallTime(ms: number | undefined): string {
@@ -74,6 +81,9 @@ export function ChatsView({
   onOpenNewChat,
   onStartCloudChat,
   onTogglePinChat,
+  onToggleArchiveChat,
+  onToggleManualUnread,
+  onOpenGlobalSearch,
   readReceiptsEnabled = true,
   currentUid,
   callHistory = [],
@@ -87,6 +97,7 @@ export function ChatsView({
   const [filter, setFilter] = useState<ChatFilter>('all');
 
   const q = query.trim().toLowerCase();
+  const archivedCount = chats.filter((c) => c.archived).length;
   const filtered = [...chats]
     .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)))
     .filter((chat) => {
@@ -94,10 +105,14 @@ export function ChatsView({
         !q ||
         chat.name.toLowerCase().includes(q) ||
         chat.lastMessage.toLowerCase().includes(q);
+      const isUnread = chat.unreadCount > 0 || Boolean(chat.manualUnread);
       const matchesTab =
-        filter === 'all' ||
-        (filter === 'unread' && chat.unreadCount > 0) ||
-        (filter === 'online' && chat.online);
+        filter === 'archived'
+          ? Boolean(chat.archived)
+          : !chat.archived &&
+            (filter === 'all' ||
+              (filter === 'unread' && isUnread) ||
+              (filter === 'online' && chat.online));
       return matchesQ && matchesTab;
     });
 
@@ -117,6 +132,7 @@ export function ChatsView({
     { id: 'all', label: 'Tümü' },
     { id: 'unread', label: 'Okunmamış' },
     { id: 'online', label: 'Çevrimiçi' },
+    { id: 'archived', label: archivedCount > 0 ? `Arşiv (${archivedCount})` : 'Arşiv' },
   ];
 
   return (
@@ -171,6 +187,17 @@ export function ChatsView({
                       className="w-full rounded-full bg-surface-container border border-outline-variant pl-11 pr-4 py-3 text-[13px] text-white placeholder:text-on-surface-variant focus:outline-none focus:border-primary"
                     />
                   </div>
+                  {onOpenGlobalSearch && (
+                    <button
+                      type="button"
+                      onClick={onOpenGlobalSearch}
+                      aria-label="Global arama"
+                      title="Tüm sohbet ve odalarda ara"
+                      className="w-11 h-11 rounded-full bg-surface-container border border-outline-variant hover:border-primary text-on-surface-variant hover:text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                    >
+                      <Search className="w-4 h-4 text-primary" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={onOpenNewChat}
@@ -184,7 +211,7 @@ export function ChatsView({
                 <div
                   role="tablist"
                   aria-label="Sohbet filtreleri"
-                  className="flex items-center gap-2"
+                  className="flex items-center gap-2 overflow-x-auto no-scrollbar"
                 >
                   {tabs.map((tab) => {
                     const active = filter === tab.id;
@@ -195,7 +222,7 @@ export function ChatsView({
                         role="tab"
                         aria-selected={active}
                         onClick={() => setFilter(tab.id)}
-                        className={`px-4 py-2 rounded-full text-[12px] font-medium transition-all whitespace-nowrap cursor-pointer ${
+                        className={`px-4 py-2 rounded-full text-[12px] font-medium transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                           active
                             ? 'bg-primary text-white'
                             : 'bg-surface-container border border-outline-variant text-on-surface-variant hover:text-white'
@@ -411,6 +438,11 @@ export function ChatsView({
                             <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-primary text-white text-[11px] font-semibold tabular-nums shrink-0">
                               {chat.unreadCount}
                             </span>
+                          ) : chat.manualUnread ? (
+                            <span
+                              aria-label="Okunmamış olarak işaretlendi"
+                              className="w-2.5 h-2.5 rounded-full bg-primary shrink-0"
+                            />
                           ) : !currentUid || chat.lastSenderId === currentUid ? (
                             readReceiptsEnabled && chat.readStatus === 'read' ? (
                               <CheckCheck
@@ -434,21 +466,61 @@ export function ChatsView({
                       </div>
                     </button>
 
-                    {onTogglePinChat && (
-                      <button
-                        type="button"
-                        onClick={() => onTogglePinChat(chat.id)}
-                        aria-label={chat.pinned ? 'Sabitlemeyi kaldır' : 'Sohbeti sabitle'}
-                        title={chat.pinned ? 'Sabitlemeyi kaldır' : 'Sabitle'}
-                        className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
-                          chat.pinned
-                            ? 'text-highlight-yellow bg-highlight-yellow/10 hover:bg-highlight-yellow/20'
-                            : 'text-on-surface-variant hover:text-white hover:bg-surface-container-high'
-                        }`}
-                      >
-                        <Pin className="w-4 h-4" />
-                      </button>
-                    )}
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      {onToggleManualUnread && (
+                        <button
+                          type="button"
+                          onClick={() => onToggleManualUnread(chat.id)}
+                          aria-label={chat.manualUnread ? 'Okundu işaretle' : 'Okunmamış işaretle'}
+                          title={chat.manualUnread ? 'Okundu işaretle' : 'Okunmamış işaretle'}
+                          className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                            chat.manualUnread
+                              ? 'text-primary bg-primary/10 hover:bg-primary/20'
+                              : 'text-on-surface-variant hover:text-white hover:bg-surface-container-high'
+                          }`}
+                        >
+                          {chat.manualUnread ? (
+                            <MailOpen className="w-3.5 h-3.5" />
+                          ) : (
+                            <Mail className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      )}
+                      {onToggleArchiveChat && (
+                        <button
+                          type="button"
+                          onClick={() => onToggleArchiveChat(chat.id)}
+                          aria-label={chat.archived ? 'Arşivden çıkar' : 'Sohbeti arşivle'}
+                          title={chat.archived ? 'Arşivden çıkar' : 'Arşivle'}
+                          className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                            chat.archived
+                              ? 'text-primary bg-primary/10 hover:bg-primary/20'
+                              : 'text-on-surface-variant hover:text-white hover:bg-surface-container-high'
+                          }`}
+                        >
+                          {chat.archived ? (
+                            <ArchiveRestore className="w-3.5 h-3.5" />
+                          ) : (
+                            <Archive className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      )}
+                      {onTogglePinChat && (
+                        <button
+                          type="button"
+                          onClick={() => onTogglePinChat(chat.id)}
+                          aria-label={chat.pinned ? 'Sabitlemeyi kaldır' : 'Sohbeti sabitle'}
+                          title={chat.pinned ? 'Sabitlemeyi kaldır' : 'Sabitle'}
+                          className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                            chat.pinned
+                              ? 'text-highlight-yellow bg-highlight-yellow/10 hover:bg-highlight-yellow/20'
+                              : 'text-on-surface-variant hover:text-white hover:bg-surface-container-high'
+                          }`}
+                        >
+                          <Pin className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>

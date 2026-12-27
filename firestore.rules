@@ -60,7 +60,7 @@ service cloud.firestore {
     function isValidUserPublic(data, userId) {
       return data.keys().hasAll(['uid', 'name', 'handle', 'status', 'isPublic', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
-          'uid', 'name', 'handle', 'bio', 'avatar', 'status',
+          'uid', 'name', 'handle', 'bio', 'avatar', 'status', 'statusNote',
           'isPublic', 'isOnline', 'hideLastSeen', 'lastSeenAt', 'createdAt', 'updatedAt'
         ])
         && data.uid == userId
@@ -70,6 +70,7 @@ service cloud.firestore {
         && isValidHandle(data.handle)
         && isOptionalString(data, 'bio', 160)
         && isOptionalString(data, 'avatar', 200000)
+        && isOptionalString(data, 'statusNote', 80)
         && data.status in ['Çevrimiçi', 'Meşgul', 'Rahatsız Etme', 'Görünmez']
         && data.isPublic is bool
         && isOptionalBool(data, 'isOnline')
@@ -98,8 +99,9 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerId', 'email', 'notificationsEnabled', 'roomInvitesEnabled',
           'readReceiptsEnabled', 'lastSeenVisible', 'callSoundEnabled', 'ringtoneId',
-          'blockedUsers', 'pinnedChats', 'pinnedRooms',
-          'mutedChats', 'mutedRooms', 'clearedChats', 'updatedAt'
+          'blockedUsers', 'closeFriends', 'pinnedChats', 'pinnedRooms',
+          'mutedChats', 'mutedRooms', 'archivedChats', 'manualUnreadChats',
+          'clearedChats', 'updatedAt'
         ])
         && data.ownerId == userId
         && isValidId(data.ownerId)
@@ -111,10 +113,13 @@ service cloud.firestore {
         && isOptionalBool(data, 'callSoundEnabled')
         && isOptionalString(data, 'ringtoneId', 32)
         && isBoundedStringList(data.blockedUsers, 50)
+        && (!('closeFriends' in data) || isBoundedStringList(data.closeFriends, 100))
         && isBoundedStringList(data.pinnedChats, 50)
         && isBoundedStringList(data.pinnedRooms, 50)
         && (!('mutedChats' in data) || isBoundedStringList(data.mutedChats, 50))
         && (!('mutedRooms' in data) || isBoundedStringList(data.mutedRooms, 50))
+        && (!('archivedChats' in data) || isBoundedStringList(data.archivedChats, 50))
+        && (!('manualUnreadChats' in data) || isBoundedStringList(data.manualUnreadChats, 50))
         && isOptionalMap(data, 'clearedChats', 50)
         && data.updatedAt is timestamp;
     }
@@ -172,7 +177,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'tag', 'description', 'activeCount', 'icon',
           'category', 'privacy', 'ownerId', 'lastActivity', 'lastSenderId', 'lastMessageAt',
-          'inviteCode', 'memberIds', 'moderatorIds', 'pinnedMessage', 'createdAt', 'updatedAt'
+          'inviteCode', 'memberIds', 'moderatorIds', 'bannedIds', 'mutedMemberIds',
+          'rules', 'announcement', 'slowModeSeconds', 'pinnedMessage', 'createdAt', 'updatedAt'
         ])
         && data.id == roomId
         && isValidId(data.id)
@@ -190,6 +196,11 @@ service cloud.firestore {
         && isOptionalString(data, 'inviteCode', 16)
         && (!('memberIds' in data) || isBoundedStringList(data.memberIds, 50))
         && (!('moderatorIds' in data) || isBoundedStringList(data.moderatorIds, 20))
+        && (!('bannedIds' in data) || isBoundedStringList(data.bannedIds, 50))
+        && (!('mutedMemberIds' in data) || isBoundedStringList(data.mutedMemberIds, 50))
+        && isOptionalString(data, 'rules', 500)
+        && isOptionalString(data, 'announcement', 300)
+        && (!('slowModeSeconds' in data) || (data.slowModeSeconds is int && data.slowModeSeconds >= 0 && data.slowModeSeconds <= 300))
         && isOptionalPinnedMessage(data)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -245,9 +256,9 @@ service cloud.firestore {
       return data.keys().hasAll(['senderId', 'type', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
           'senderId', 'authorName', 'authorColor', 'authorAvatar', 'type',
-          'text', 'mediaUrl', 'mediaLabel', 'docName', 'docSize', 'docData',
+          'text', 'mediaUrl', 'mediaUrls', 'mediaLabel', 'docName', 'docSize', 'docData',
           'locationTitle', 'locationSubtitle', 'voiceDuration', 'audioData',
-          'quoteAuthor', 'quoteText', 'pollQuestion', 'pollOptions', 'pollVotes',
+          'quoteMessageId', 'quoteAuthor', 'quoteText', 'pollQuestion', 'pollOptions', 'pollVotes',
           'edited', 'forwarded', 'forwardedFrom', 'expiresAtMs',
           'reactions', 'reactionUsers', 'deletedFor', 'createdAt', 'updatedAt'
         ])
@@ -258,6 +269,7 @@ service cloud.firestore {
         && data.type in ['text', 'image', 'voice', 'document', 'location', 'poll', 'system']
         && isOptionalString(data, 'text', 1000)
         && isOptionalString(data, 'mediaUrl', 500000)
+        && (!('mediaUrls' in data) || (data.mediaUrls is list && data.mediaUrls.size() <= 4 && (data.mediaUrls.size() == 0 || data.mediaUrls[0] is string)))
         && isOptionalString(data, 'mediaLabel', 120)
         && isOptionalString(data, 'docName', 120)
         && isOptionalString(data, 'docSize', 32)
@@ -266,6 +278,7 @@ service cloud.firestore {
         && isOptionalString(data, 'locationSubtitle', 160)
         && isOptionalString(data, 'voiceDuration', 16)
         && isOptionalString(data, 'audioData', 500000)
+        && isOptionalString(data, 'quoteMessageId', 128)
         && isOptionalString(data, 'quoteAuthor', 60)
         && isOptionalString(data, 'quoteText', 200)
         && isOptionalString(data, 'pollQuestion', 160)
@@ -280,6 +293,19 @@ service cloud.firestore {
         && (!('deletedFor' in data) || isBoundedStringList(data.deletedFor, 50))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidRoomModLog(data, logId) {
+      return data.keys().hasAll(['id', 'actorId', 'actorName', 'action', 'createdAt'])
+        && data.keys().hasOnly(['id', 'actorId', 'actorName', 'action', 'targetName', 'details', 'createdAt'])
+        && data.id == logId
+        && isValidId(data.id)
+        && isValidId(data.actorId)
+        && isShortString(data.actorName, 1, 40)
+        && isShortString(data.action, 1, 40)
+        && isOptionalString(data, 'targetName', 60)
+        && isOptionalString(data, 'details', 200)
+        && data.createdAt is timestamp;
     }
 
     function isValidUserChatSummary(data, userId, threadId) {
@@ -325,9 +351,9 @@ service cloud.firestore {
     function isValidDmMessage(data) {
       return data.keys().hasAll(['senderId', 'type', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
-          'senderId', 'type', 'text', 'mediaUrl', 'mediaLabel',
+          'senderId', 'type', 'text', 'mediaUrl', 'mediaUrls', 'mediaLabel',
           'docName', 'docSize', 'docData', 'locationTitle', 'locationSubtitle',
-          'voiceDuration', 'audioData', 'quoteAuthor', 'quoteText',
+          'voiceDuration', 'audioData', 'quoteMessageId', 'quoteAuthor', 'quoteText',
           'edited', 'forwarded', 'forwardedFrom', 'expiresAtMs',
           'reactions', 'reactionUsers', 'deletedFor', 'createdAt', 'updatedAt'
         ])
@@ -335,6 +361,7 @@ service cloud.firestore {
         && data.type in ['text', 'image', 'voice', 'document', 'location', 'system']
         && isOptionalString(data, 'text', 1000)
         && isOptionalString(data, 'mediaUrl', 500000)
+        && (!('mediaUrls' in data) || (data.mediaUrls is list && data.mediaUrls.size() <= 4 && (data.mediaUrls.size() == 0 || data.mediaUrls[0] is string)))
         && isOptionalString(data, 'mediaLabel', 120)
         && isOptionalString(data, 'docName', 120)
         && isOptionalString(data, 'docSize', 32)
@@ -343,6 +370,7 @@ service cloud.firestore {
         && isOptionalString(data, 'locationSubtitle', 160)
         && isOptionalString(data, 'voiceDuration', 16)
         && isOptionalString(data, 'audioData', 500000)
+        && isOptionalString(data, 'quoteMessageId', 128)
         && isOptionalString(data, 'quoteAuthor', 60)
         && isOptionalString(data, 'quoteText', 200)
         && isOptionalBool(data, 'edited')
@@ -361,6 +389,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'authorId', 'authorName', 'authorHandle', 'authorAvatar',
           'mediaUrl', 'location', 'caption', 'music', 'isPublic',
+          'audience', 'allowedViewerIds', 'isHighlight', 'highlightTitle', 'archived',
           'reactions', 'reactionUsers', 'viewerIds', 'createdAt'
         ])
         && isValidId(data.authorId)
@@ -372,6 +401,11 @@ service cloud.firestore {
         && isOptionalString(data, 'caption', 120)
         && isOptionalString(data, 'music', 80)
         && data.isPublic is bool
+        && (!('audience' in data) || data.audience in ['all', 'close_friends'])
+        && (!('allowedViewerIds' in data) || isBoundedStringList(data.allowedViewerIds, 100))
+        && isOptionalBool(data, 'isHighlight')
+        && isOptionalString(data, 'highlightTitle', 40)
+        && isOptionalBool(data, 'archived')
         && isOptionalMap(data, 'reactions', 20)
         && isOptionalMap(data, 'reactionUsers', 20)
         && (!('viewerIds' in data) || isBoundedStringList(data.viewerIds, 100))
@@ -423,9 +457,36 @@ service cloud.firestore {
     }
 
     // ---- Master Gate Helpers ----
+    function isNotBannedFromRoomData(roomData) {
+      return roomData.ownerId == request.auth.uid
+        || !('bannedIds' in roomData)
+        || !(roomData.bannedIds is list)
+        || !(request.auth.uid in roomData.bannedIds);
+    }
+
+    function isNotMutedInRoomData(roomData) {
+      return roomData.ownerId == request.auth.uid
+        || ('moderatorIds' in roomData && roomData.moderatorIds is list && request.auth.uid in roomData.moderatorIds)
+        || !('mutedMemberIds' in roomData)
+        || !(roomData.mutedMemberIds is list)
+        || !(request.auth.uid in roomData.mutedMemberIds);
+    }
+
+    function canManageRoom(roomId) {
+      return isVerified()
+        && exists(/databases/$(database)/documents/rooms/$(roomId))
+        && (
+          get(/databases/$(database)/documents/rooms/$(roomId)).data.ownerId == request.auth.uid
+          || ('moderatorIds' in get(/databases/$(database)/documents/rooms/$(roomId)).data
+              && get(/databases/$(database)/documents/rooms/$(roomId)).data.moderatorIds is list
+              && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.moderatorIds)
+        );
+    }
+
     function canAccessRoom(roomId) {
       return isSignedIn()
         && exists(/databases/$(database)/documents/rooms/$(roomId))
+        && isNotBannedFromRoomData(get(/databases/$(database)/documents/rooms/$(roomId)).data)
         && (
           get(/databases/$(database)/documents/rooms/$(roomId)).data.privacy == 'public'
           || get(/databases/$(database)/documents/rooms/$(roomId)).data.ownerId == request.auth.uid
@@ -474,7 +535,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && (!('lastSeenAt' in incoming()) || (('lastSeenAt' in existing()) && incoming().lastSeenAt == existing().lastSeenAt) || incoming().lastSeenAt == request.time)
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'bio', 'avatar', 'status', 'isPublic', 'isOnline', 'hideLastSeen', 'lastSeenAt', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'bio', 'avatar', 'status', 'statusNote', 'isPublic', 'isOnline', 'hideLastSeen', 'lastSeenAt', 'updatedAt']);
       allow delete: if isOwner(userId) && isValidId(userId);
 
       // Owner-only private settings & PII (email, blocked users, pinned lists)
@@ -495,8 +556,9 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'email', 'notificationsEnabled', 'roomInvitesEnabled',
             'readReceiptsEnabled', 'lastSeenVisible', 'callSoundEnabled', 'ringtoneId',
-            'blockedUsers', 'pinnedChats', 'pinnedRooms',
-            'mutedChats', 'mutedRooms', 'clearedChats', 'updatedAt'
+            'blockedUsers', 'closeFriends', 'pinnedChats', 'pinnedRooms',
+            'mutedChats', 'mutedRooms', 'archivedChats', 'manualUnreadChats',
+            'clearedChats', 'updatedAt'
           ]);
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(docId);
       }
@@ -629,23 +691,26 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Tier 1: Room owner can update metadata, moderators, transfer ownership, and member list
+          // Tier 1: Room owner can update metadata, rules, announcement, slow mode, moderators, bans/mutes, transfer ownership, and member list
           (existing().ownerId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
-            'tag', 'description', 'icon', 'category', 'privacy', 'inviteCode', 'memberIds', 'moderatorIds', 'ownerId',
+            'tag', 'description', 'icon', 'category', 'privacy', 'inviteCode', 'memberIds', 'moderatorIds',
+            'bannedIds', 'mutedMemberIds', 'rules', 'announcement', 'slowModeSeconds', 'ownerId',
             'activeCount', 'lastActivity', 'lastSenderId', 'lastMessageAt', 'pinnedMessage', 'updatedAt'
           ]))
           ||
-          // Tier 1.5: Room moderators can edit info, pin messages, and manage members (not ownership/privacy/codes)
+          // Tier 1.5: Room moderators can edit info, rules, announcement, slow mode, pin messages, ban/mute and manage members (not ownership/privacy/codes)
           ('moderatorIds' in existing()
             && existing().moderatorIds is list
             && request.auth.uid in existing().moderatorIds
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'tag', 'description', 'icon', 'memberIds', 'activeCount',
+              'tag', 'description', 'icon', 'memberIds', 'bannedIds', 'mutedMemberIds',
+              'rules', 'announcement', 'slowModeSeconds', 'activeCount',
               'lastActivity', 'lastSenderId', 'lastMessageAt', 'pinnedMessage', 'updatedAt'
             ]))
           ||
-          // Tier 2: Any verified participant in an accessible room can update activity, pinnedMessage, self membership, or step activeCount by 1
-          ((existing().privacy == 'public'
+          // Tier 2: Any verified non-banned participant in an accessible room can update activity, pinnedMessage, self membership, or step activeCount by 1
+          (isNotBannedFromRoomData(existing())
+            && (existing().privacy == 'public'
               || ('memberIds' in existing() && existing().memberIds is list && request.auth.uid in existing().memberIds)
               || exists(/databases/$(database)/documents/rooms/$(roomId)/members/$(request.auth.uid)))
             && incoming().activeCount >= existing().activeCount - 1
@@ -686,6 +751,7 @@ service cloud.firestore {
           && isValidRoomMember(incoming(), memberId)
           && incoming().joinedAt == request.time
           && exists(/databases/$(database)/documents/rooms/$(roomId))
+          && isNotBannedFromRoomData(get(/databases/$(database)/documents/rooms/$(roomId)).data)
           && (
             (memberId == request.auth.uid && (
               get(/databases/$(database)/documents/rooms/$(roomId)).data.privacy == 'public'
@@ -750,7 +816,8 @@ service cloud.firestore {
           && incoming().senderId == request.auth.uid
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && canAccessRoom(roomId);
+          && canAccessRoom(roomId)
+          && isNotMutedInRoomData(get(/databases/$(database)/documents/rooms/$(roomId)).data);
         allow update: if isVerified()
           && isValidId(roomId)
           && isValidId(messageId)
@@ -803,6 +870,18 @@ service cloud.firestore {
           && isValidId(roomId)
           && isValidId(typingUid)
           && typingUid == request.auth.uid;
+      }
+
+      match /modLogs/{logId} {
+        allow get, list: if isSignedIn() && isValidId(roomId) && canManageRoom(roomId);
+        allow create: if isVerified()
+          && isValidId(roomId)
+          && isValidId(logId)
+          && isValidRoomModLog(incoming(), logId)
+          && incoming().actorId == request.auth.uid
+          && incoming().createdAt == request.time
+          && canManageRoom(roomId);
+        allow update, delete: if false;
       }
     }
 
@@ -909,12 +988,18 @@ service cloud.firestore {
       }
     }
 
-    // ---- 5. Public Stories ----
+    // ---- 5. Stories (Public & Close Friends) ----
     match /stories/{storyId} {
       allow get: if isSignedIn() && isValidId(storyId) && (
-        existing().isPublic == true || existing().authorId == request.auth.uid
+        existing().isPublic == true
+        || existing().authorId == request.auth.uid
+        || ('allowedViewerIds' in existing() && existing().allowedViewerIds is list && request.auth.uid in existing().allowedViewerIds)
       );
-      allow list: if isSignedIn() && existing().isPublic == true;
+      allow list: if isSignedIn() && (
+        existing().isPublic == true
+        || existing().authorId == request.auth.uid
+        || ('allowedViewerIds' in existing() && existing().allowedViewerIds is list && request.auth.uid in existing().allowedViewerIds)
+      );
       allow create: if isVerified()
         && isValidId(storyId)
         && isValidStory(incoming())
@@ -923,11 +1008,17 @@ service cloud.firestore {
       allow update: if isVerified()
         && isValidId(storyId)
         && isValidStory(incoming())
-        && (existing().isPublic == true || existing().authorId == request.auth.uid)
+        && (
+          existing().isPublic == true
+          || existing().authorId == request.auth.uid
+          || ('allowedViewerIds' in existing() && existing().allowedViewerIds is list && request.auth.uid in existing().allowedViewerIds)
+        )
         && incoming().authorId == existing().authorId
         && incoming().createdAt == existing().createdAt
         && incoming().mediaUrl == existing().mediaUrl
         && incoming().isPublic == existing().isPublic
+        && ((!('audience' in existing()) && !('audience' in incoming())) || incoming().audience == existing().audience)
+        && ((!('allowedViewerIds' in existing()) && !('allowedViewerIds' in incoming())) || incoming().allowedViewerIds == existing().allowedViewerIds)
         && (
           incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'reactionUsers'])
           || (
@@ -935,6 +1026,10 @@ service cloud.firestore {
             && incoming().viewerIds is list
             && (!('viewerIds' in existing()) || incoming().viewerIds.hasAll(existing().viewerIds))
             && request.auth.uid in incoming().viewerIds
+          )
+          || (
+            existing().authorId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['isHighlight', 'highlightTitle', 'archived'])
           )
         );
       allow delete: if isVerified() && isValidId(storyId) && existing().authorId == request.auth.uid;

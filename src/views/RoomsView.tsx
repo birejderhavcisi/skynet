@@ -19,7 +19,8 @@ interface RoomsViewProps {
   onJoinByCode?: (code: string) => Promise<void>;
 }
 
-type RoomCategoryFilter = 'all' | 'popular' | 'interest';
+type RoomCategoryFilter = 'all' | 'popular' | 'interest' | 'joined';
+type RoomSortMode = 'active' | 'newest' | 'az';
 
 export function RoomsView({
   rooms,
@@ -36,6 +37,7 @@ export function RoomsView({
 }: RoomsViewProps) {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<RoomCategoryFilter>('all');
+  const [sortMode, setSortMode] = useState<RoomSortMode>('active');
   const [codeOpen, setCodeOpen] = useState(false);
   const [inviteCode, setInviteCode] = useState('');
   const [codeBusy, setCodeBusy] = useState(false);
@@ -43,20 +45,29 @@ export function RoomsView({
 
   const q = query.trim().toLowerCase();
   const filtered = [...rooms]
-    .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)))
     .filter((room) => {
       const matchesQ =
         !q ||
         room.tag.toLowerCase().includes(q) ||
         room.description.toLowerCase().includes(q);
-      const matchesCat = category === 'all' || room.category === category;
+      const matchesCat =
+        category === 'all' ||
+        (category === 'joined' ? Boolean(room.joined) : room.category === category);
       return matchesQ && matchesCat;
+    })
+    .sort((a, b) => {
+      const pinDiff = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+      if (pinDiff !== 0) return pinDiff;
+      if (sortMode === 'az') return a.tag.localeCompare(b.tag, 'tr');
+      if (sortMode === 'newest') return (b.lastMessageAtMs ?? 0) - (a.lastMessageAtMs ?? 0);
+      return b.activeCount - a.activeCount;
     });
 
   const tabs: { id: RoomCategoryFilter; label: string }[] = [
     { id: 'all', label: 'Tümü' },
     { id: 'popular', label: 'Popüler' },
     { id: 'interest', label: 'İlgi Alanları' },
+    { id: 'joined', label: 'Katıldıklarım' },
   ];
 
   return (
@@ -99,30 +110,42 @@ export function RoomsView({
               </button>
             </div>
 
-            <div
-              role="tablist"
-              aria-label="Oda kategorileri"
-              className="flex items-center gap-2"
-            >
-              {tabs.map((tab) => {
-                const active = category === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setCategory(tab.id)}
-                    className={`px-4 py-2 rounded-full text-[12px] font-medium transition-all whitespace-nowrap cursor-pointer ${
-                      active
-                        ? 'bg-primary text-white'
-                        : 'bg-surface-container border border-outline-variant text-on-surface-variant hover:text-white'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                );
-              })}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div
+                role="tablist"
+                aria-label="Oda kategorileri"
+                className="flex items-center gap-2 overflow-x-auto no-scrollbar"
+              >
+                {tabs.map((tab) => {
+                  const active = category === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setCategory(tab.id)}
+                      className={`px-4 py-2 rounded-full text-[12px] font-medium transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                        active
+                          ? 'bg-primary text-white'
+                          : 'bg-surface-container border border-outline-variant text-on-surface-variant hover:text-white'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <select
+                value={sortMode}
+                onChange={(e) => setSortMode(e.target.value as RoomSortMode)}
+                aria-label="Oda sıralaması"
+                className="rounded-full bg-surface-container border border-outline-variant px-3 py-1.5 text-[12px] font-medium text-white focus:outline-none focus:border-primary cursor-pointer"
+              >
+                <option value="active">En Aktif</option>
+                <option value="newest">En Yeni</option>
+                <option value="az">A-Z</option>
+              </select>
             </div>
           </div>
 

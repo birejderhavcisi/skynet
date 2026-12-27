@@ -101,3 +101,106 @@ export function setDraft(key: string, value: string): void {
     // ignore storage errors
   }
 }
+
+export interface QuietHoursConfig {
+  enabled: boolean;
+  start: string;
+  end: string;
+}
+
+const QUIET_HOURS_KEY = 'skynet_quiet_hours_v1';
+const PIN_LOCK_KEY = 'skynet_pin_lock_v1';
+
+export function getSavedQuietHours(): QuietHoursConfig {
+  try {
+    const raw = window.localStorage.getItem(QUIET_HOURS_KEY);
+    if (!raw) return { enabled: false, start: '23:00', end: '08:00' };
+    const parsed = JSON.parse(raw) as Partial<QuietHoursConfig>;
+    return {
+      enabled: Boolean(parsed.enabled),
+      start: typeof parsed.start === 'string' && /^\d{2}:\d{2}$/.test(parsed.start) ? parsed.start : '23:00',
+      end: typeof parsed.end === 'string' && /^\d{2}:\d{2}$/.test(parsed.end) ? parsed.end : '08:00',
+    };
+  } catch {
+    return { enabled: false, start: '23:00', end: '08:00' };
+  }
+}
+
+export function saveQuietHours(config: QuietHoursConfig): void {
+  try {
+    window.localStorage.setItem(QUIET_HOURS_KEY, JSON.stringify(config));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export interface PinLockState {
+  enabled: boolean;
+  hash: string;
+  salt: string;
+}
+
+export async function hashPin(pin: string, salt: string): Promise<string> {
+  const input = `${salt}:${pin}:skynet_pin_v1`;
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const bytes = new TextEncoder().encode(input);
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(16);
+}
+
+export function getSavedPinLock(): PinLockState | null {
+  try {
+    const raw = window.localStorage.getItem(PIN_LOCK_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PinLockState>;
+    if (parsed.enabled && typeof parsed.hash === 'string' && typeof parsed.salt === 'string') {
+      return { enabled: true, hash: parsed.hash, salt: parsed.salt };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+export async function savePinLock(pin: string): Promise<PinLockState> {
+  const saltBytes = new Uint8Array(12);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(saltBytes);
+  } else {
+    for (let i = 0; i < saltBytes.length; i++) saltBytes[i] = Math.floor(Math.random() * 256);
+  }
+  const salt = Array.from(saltBytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  const hash = await hashPin(pin, salt);
+  const state: PinLockState = { enabled: true, hash, salt };
+  try {
+    window.localStorage.setItem(PIN_LOCK_KEY, JSON.stringify(state));
+  } catch {
+    // ignore storage errors
+  }
+  return state;
+}
+
+export async function verifyPinLock(pin: string, state: PinLockState): Promise<boolean> {
+  const computed = await hashPin(pin, state.salt);
+  return computed === state.hash;
+}
+
+export function clearPinLock(): void {
+  try {
+    window.localStorage.removeItem(PIN_LOCK_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+

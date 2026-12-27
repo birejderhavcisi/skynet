@@ -322,13 +322,37 @@ export function VoiceMessagePlayer({
         aria-valuemax={100}
         aria-valuenow={Math.round(progress)}
         tabIndex={0}
-        onClick={(e) => {
+        onPointerDown={(e) => {
+          const el = e.currentTarget;
+          el.setPointerCapture?.(e.pointerId);
+          const rect = el.getBoundingClientRect();
+          if (rect.width > 0) {
+            handleSeek((e.clientX - rect.left) / rect.width);
+          }
+        }}
+        onPointerMove={(e) => {
+          if (e.buttons !== 1 && e.pointerType === 'mouse') return;
+          if (!e.currentTarget.hasPointerCapture?.(e.pointerId)) return;
           const rect = e.currentTarget.getBoundingClientRect();
           if (rect.width > 0) {
             handleSeek((e.clientX - rect.left) / rect.width);
           }
         }}
-        className="flex items-center gap-[3px] flex-1 h-8 cursor-pointer select-none"
+        onPointerUp={(e) => {
+          if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+          }
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            handleSeek(Math.min(1, progress / 100 + 0.05));
+          } else if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            handleSeek(Math.max(0, progress / 100 - 0.05));
+          }
+        }}
+        className="relative flex items-center gap-[3px] flex-1 h-8 cursor-pointer select-none touch-none"
       >
         {waveBars.map((h, i) => {
           const barStart = (i / waveBars.length) * 100;
@@ -356,6 +380,15 @@ export function VoiceMessagePlayer({
             </span>
           );
         })}
+        {audioData && (isPlaying || progress > 0) && (
+          <span
+            aria-hidden="true"
+            style={{ left: `calc(${Math.min(98, Math.max(2, progress))}% - 5px)` }}
+            className={`absolute top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full shadow-md pointer-events-none ${
+              isMe ? 'bg-white' : 'bg-highlight-yellow'
+            }`}
+          />
+        )}
       </div>
 
       <div className="flex flex-col items-end gap-0.5 shrink-0">

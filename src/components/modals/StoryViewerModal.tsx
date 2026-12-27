@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Eye, MapPin, Pause, Play, Send, Trash2, X } from 'lucide-react';
+import { Archive, Eye, MapPin, Pause, Play, Send, Sparkles, Star, Trash2, X } from 'lucide-react';
 import type { StoryItem, StoryUser } from '../../types';
 import { SafeImage } from '../SkyNetLogo';
 
@@ -23,6 +23,8 @@ interface StoryViewerModalProps {
   onReplyStory?: (user: StoryUser, item: StoryItem, text: string) => void;
   onReactStory?: (user: StoryUser, item: StoryItem, emoji: string) => void;
   onDeleteStory?: (storyId: string) => void;
+  onToggleHighlight?: (storyId: string, isHighlight: boolean, title?: string) => void;
+  onArchiveStory?: (storyId: string) => void;
   onShowToast: (msg: string) => void;
 }
 
@@ -42,6 +44,8 @@ export function StoryViewerModal({
   onReplyStory,
   onReactStory,
   onDeleteStory,
+  onToggleHighlight,
+  onArchiveStory,
   onShowToast,
 }: StoryViewerModalProps) {
   const [userIdx, setUserIdx] = useState(() =>
@@ -56,7 +60,9 @@ export function StoryViewerModal({
   const [inputFocused, setInputFocused] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [viewersOpen, setViewersOpen] = useState(false);
-  const isPaused = manualPause || inputFocused || deleteConfirmOpen || viewersOpen;
+  const [highlightSheetOpen, setHighlightSheetOpen] = useState(false);
+  const [highlightTitleDraft, setHighlightTitleDraft] = useState('');
+  const isPaused = manualPause || inputFocused || deleteConfirmOpen || viewersOpen || highlightSheetOpen;
   const [replyText, setReplyText] = useState('');
   const [floatingEmojis, setFloatingEmojis] = useState<
     { id: number; emoji: string }[]
@@ -420,6 +426,12 @@ export function StoryViewerModal({
                   <span className="text-[12px] text-white/75 shrink-0">
                     {currentItem.time}
                   </span>
+                  {currentItem.audience === 'close_friends' && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-400/50 text-[10px] font-semibold text-emerald-200 shrink-0">
+                      <Star className="w-2.5 h-2.5 fill-current" />
+                      <span>Yakın</span>
+                    </span>
+                  )}
                 </div>
                 {currentItem.music && (
                   <span className="text-[12px] text-white/75 truncate">
@@ -430,14 +442,43 @@ export function StoryViewerModal({
             </button>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              {currentUser.isSelf && onToggleHighlight && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHighlightTitleDraft(currentItem.highlightTitle || '');
+                    setHighlightSheetOpen(true);
+                  }}
+                  aria-label={currentItem.isHighlight ? 'Öne çıkanlardan kaldır' : 'Öne çıkar'}
+                  title={currentItem.isHighlight ? 'Öne çıkanlardan kaldır' : 'Öne çıkar'}
+                  className={`w-9 h-9 rounded-full backdrop-blur-sm flex items-center justify-center active:scale-95 transition-all cursor-pointer ${
+                    currentItem.isHighlight
+                      ? 'bg-highlight-yellow text-background'
+                      : 'bg-black/45 text-white hover:bg-highlight-yellow hover:text-background'
+                  }`}
+                >
+                  <Sparkles className="w-[16px] h-[16px]" />
+                </button>
+              )}
+              {currentUser.isSelf && onArchiveStory && !currentItem.archived && (
+                <button
+                  type="button"
+                  onClick={() => onArchiveStory(currentItem.id)}
+                  aria-label="Hikayeyi arşivle"
+                  title="Arşivle"
+                  className="w-9 h-9 rounded-full bg-black/45 backdrop-blur-sm flex items-center justify-center text-white hover:bg-white/20 active:scale-95 transition-all cursor-pointer"
+                >
+                  <Archive className="w-[16px] h-[16px]" />
+                </button>
+              )}
               {currentUser.isSelf && onDeleteStory && (
                 <button
                   type="button"
                   onClick={() => setDeleteConfirmOpen(true)}
                   aria-label="Hikayeyi sil"
-                  className="w-10 h-10 rounded-full bg-black/45 backdrop-blur-sm flex items-center justify-center text-white hover:bg-primary hover:text-white active:scale-95 transition-all cursor-pointer"
+                  className="w-9 h-9 rounded-full bg-black/45 backdrop-blur-sm flex items-center justify-center text-white hover:bg-primary hover:text-white active:scale-95 transition-all cursor-pointer"
                 >
-                  <Trash2 className="w-[17px] h-[17px]" />
+                  <Trash2 className="w-[16px] h-[16px]" />
                 </button>
               )}
               <button
@@ -699,6 +740,78 @@ export function StoryViewerModal({
                 </button>
               </div>
             </div>
+          </div>
+        )}
+        {/* Highlight Title Modal */}
+        {highlightSheetOpen && currentUser.isSelf && onToggleHighlight && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Öne Çıkar"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setHighlightSheetOpen(false);
+            }}
+            className="skynet-backdrop-in absolute inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center p-5"
+          >
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                onToggleHighlight(currentItem.id, true, highlightTitleDraft.trim().slice(0, 40));
+                setHighlightSheetOpen(false);
+              }}
+              className="skynet-modal-in w-full max-w-[320px] rounded-[24px] bg-surface-elevated border border-outline-variant p-5 flex flex-col gap-3.5"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="text-[15px] font-semibold text-white flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-highlight-yellow" />
+                  <span>Profilde Öne Çıkar</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setHighlightSheetOpen(false)}
+                  aria-label="Kapat"
+                  className="w-7 h-7 rounded-full bg-surface-container flex items-center justify-center text-on-surface-variant hover:text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <input
+                type="text"
+                maxLength={40}
+                value={highlightTitleDraft}
+                onChange={(e) => setHighlightTitleDraft(e.target.value)}
+                placeholder="Başlık (ör. Seyahat, Gece...)"
+                className="w-full rounded-full bg-background border border-outline-variant px-4 py-2.5 text-[13px] text-white placeholder:text-on-surface-variant focus:outline-none focus:border-primary"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                {currentItem.isHighlight ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onToggleHighlight(currentItem.id, false, '');
+                      setHighlightSheetOpen(false);
+                    }}
+                    className="py-2.5 rounded-full bg-surface-container border border-outline-variant text-primary text-[13px] font-medium cursor-pointer"
+                  >
+                    Kaldır
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setHighlightSheetOpen(false)}
+                    className="py-2.5 rounded-full bg-surface-container border border-outline-variant text-white text-[13px] font-medium cursor-pointer"
+                  >
+                    Vazgeç
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  className="py-2.5 rounded-full bg-primary hover:bg-primary-hover text-white text-[13px] font-semibold cursor-pointer"
+                >
+                  {currentItem.isHighlight ? 'Güncelle' : 'Öne Çıkar'}
+                </button>
+              </div>
+            </form>
           </div>
         )}
       </div>

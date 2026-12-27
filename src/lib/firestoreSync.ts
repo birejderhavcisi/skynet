@@ -19,6 +19,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
+import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import {
   generateInviteCode,
   getMyReactionsFromMap,
@@ -34,6 +35,7 @@ import type {
   ProfileState,
   RingtoneId,
   Room,
+  RoomModLog,
   RouteName,
   SavedItem,
   StoryItem,
@@ -204,6 +206,7 @@ export async function ensureUserDocs(
   let hydratedStatus: UserStatusOption = VALID_STATUSES.includes(fallbackProfile.status)
     ? fallbackProfile.status
     : 'Çevrimiçi';
+  let hydratedStatusNote = clampString(fallbackProfile.statusNote, 80);
 
   const clearPendingHandle = () => {
     if (!pendingHandle) return;
@@ -218,6 +221,7 @@ export async function ensureUserDocs(
     hydratedName = typeof data.name === 'string' && data.name.trim() ? data.name : defaultName;
     hydratedHandle = typeof data.handle === 'string' ? data.handle : defaultHandle;
     hydratedBio = typeof data.bio === 'string' ? data.bio : hydratedBio;
+    hydratedStatusNote = typeof data.statusNote === 'string' ? data.statusNote : hydratedStatusNote;
     const rawAvatar = typeof data.avatar === 'string' ? data.avatar : '';
     hydratedAvatar = isLegacyDefaultAvatar(rawAvatar) ? '' : rawAvatar || defaultAvatar;
     if (VALID_STATUSES.includes(data.status as UserStatusOption)) {
@@ -242,6 +246,7 @@ export async function ensureUserDocs(
       bio: hydratedBio,
       avatar: defaultAvatar,
       status: hydratedStatus,
+      statusNote: hydratedStatusNote,
       isPublic: true,
       isOnline: true,
       hideLastSeen: !fallbackProfile.lastSeenVisible,
@@ -286,10 +291,13 @@ export async function ensureUserDocs(
   let callSoundEnabled = fallbackProfile.callSoundEnabled;
   let ringtoneId: RingtoneId = fallbackProfile.ringtoneId || 'melody';
   let blockedUsers = fallbackProfile.blockedUsers.slice(0, 50);
+  let closeFriends = (fallbackProfile.closeFriends ?? []).slice(0, 100);
   let pinnedChats: string[] = [];
   let pinnedRooms: string[] = [];
   let mutedChats: string[] = fallbackProfile.mutedChats.slice(0, 50);
   let mutedRooms: string[] = fallbackProfile.mutedRooms.slice(0, 50);
+  let archivedChats: string[] = (fallbackProfile.archivedChats ?? []).slice(0, 50);
+  let manualUnreadChats: string[] = (fallbackProfile.manualUnreadChats ?? []).slice(0, 50);
   let clearedChats: Record<string, number> = { ...fallbackProfile.clearedChats };
 
   const applySettingsData = (s: Record<string, unknown>) => {
@@ -302,10 +310,13 @@ export async function ensureUserDocs(
       ringtoneId = s.ringtoneId;
     }
     blockedUsers = Array.isArray(s.blockedUsers) ? s.blockedUsers.filter((x): x is string => typeof x === 'string').slice(0, 50) : [];
+    closeFriends = Array.isArray(s.closeFriends) ? s.closeFriends.filter((x): x is string => typeof x === 'string').slice(0, 100) : [];
     pinnedChats = Array.isArray(s.pinnedChats) ? s.pinnedChats.filter((x): x is string => typeof x === 'string').slice(0, 50) : [];
     pinnedRooms = Array.isArray(s.pinnedRooms) ? s.pinnedRooms.filter((x): x is string => typeof x === 'string').slice(0, 50) : [];
     mutedChats = Array.isArray(s.mutedChats) ? s.mutedChats.filter((x): x is string => typeof x === 'string').slice(0, 50) : [];
     mutedRooms = Array.isArray(s.mutedRooms) ? s.mutedRooms.filter((x): x is string => typeof x === 'string').slice(0, 50) : [];
+    archivedChats = Array.isArray(s.archivedChats) ? s.archivedChats.filter((x): x is string => typeof x === 'string').slice(0, 50) : [];
+    manualUnreadChats = Array.isArray(s.manualUnreadChats) ? s.manualUnreadChats.filter((x): x is string => typeof x === 'string').slice(0, 50) : [];
     if (s.clearedChats && typeof s.clearedChats === 'object') {
       const parsed: Record<string, number> = {};
       for (const [k, v] of Object.entries(s.clearedChats as Record<string, unknown>)) {
@@ -326,10 +337,13 @@ export async function ensureUserDocs(
       callSoundEnabled,
       ringtoneId,
       blockedUsers,
+      closeFriends,
       pinnedChats,
       pinnedRooms,
       mutedChats,
       mutedRooms,
+      archivedChats,
+      manualUnreadChats,
       clearedChats,
       updatedAt: serverTimestamp(),
     };
@@ -363,6 +377,7 @@ export async function ensureUserDocs(
       bio: hydratedBio,
       avatar: hydratedAvatar,
       status: hydratedStatus,
+      statusNote: hydratedStatusNote,
       notificationsEnabled,
       roomInvitesEnabled,
       readReceiptsEnabled,
@@ -370,8 +385,11 @@ export async function ensureUserDocs(
       callSoundEnabled,
       ringtoneId,
       blockedUsers,
+      closeFriends,
       mutedChats,
       mutedRooms,
+      archivedChats,
+      manualUnreadChats,
       clearedChats,
     },
     pinnedChats,
@@ -381,7 +399,7 @@ export async function ensureUserDocs(
 
 export async function saveUserPublicPatch(
   uid: string,
-  patch: Partial<Pick<ProfileState, 'name' | 'bio' | 'avatar' | 'status'>> & {
+  patch: Partial<Pick<ProfileState, 'name' | 'bio' | 'avatar' | 'status' | 'statusNote'>> & {
     hideLastSeen?: boolean;
   }
 ): Promise<void> {
@@ -395,6 +413,9 @@ export async function saveUserPublicPatch(
   if (patch.avatar !== undefined) payload.avatar = sanitizeAvatarUrl(patch.avatar, '');
   if (patch.status !== undefined && VALID_STATUSES.includes(patch.status)) {
     payload.status = patch.status;
+  }
+  if (patch.statusNote !== undefined) {
+    payload.statusNote = clampString(patch.statusNote, 80);
   }
   if (typeof patch.hideLastSeen === 'boolean') {
     payload.hideLastSeen = patch.hideLastSeen;
@@ -417,10 +438,13 @@ export async function saveUserSettingsPatch(
     callSoundEnabled: boolean;
     ringtoneId: RingtoneId;
     blockedUsers: string[];
+    closeFriends: string[];
     pinnedChats: string[];
     pinnedRooms: string[];
     mutedChats: string[];
     mutedRooms: string[];
+    archivedChats: string[];
+    manualUnreadChats: string[];
     clearedChats: Record<string, number>;
   }>
 ): Promise<void> {
@@ -435,10 +459,13 @@ export async function saveUserSettingsPatch(
     payload.ringtoneId = patch.ringtoneId;
   }
   if (patch.blockedUsers) payload.blockedUsers = patch.blockedUsers.slice(0, 50);
+  if (patch.closeFriends) payload.closeFriends = Array.from(new Set(patch.closeFriends)).slice(0, 100);
   if (patch.pinnedChats) payload.pinnedChats = patch.pinnedChats.slice(0, 50);
   if (patch.pinnedRooms) payload.pinnedRooms = patch.pinnedRooms.slice(0, 50);
   if (patch.mutedChats) payload.mutedChats = patch.mutedChats.slice(0, 50);
   if (patch.mutedRooms) payload.mutedRooms = patch.mutedRooms.slice(0, 50);
+  if (patch.archivedChats) payload.archivedChats = Array.from(new Set(patch.archivedChats)).slice(0, 50);
+  if (patch.manualUnreadChats) payload.manualUnreadChats = Array.from(new Set(patch.manualUnreadChats)).slice(0, 50);
   if (patch.clearedChats) payload.clearedChats = patch.clearedChats;
   try {
     await updateDoc(doc(db, 'users', uid, 'private', 'settings'), payload);
@@ -457,6 +484,7 @@ export interface PublicUserRecord {
   avatar: string;
   bio: string;
   status: UserStatusOption;
+  statusNote?: string;
   isOnline: boolean;
   hideLastSeen?: boolean;
   lastSeenMs: number;
@@ -513,6 +541,7 @@ function mapDocToPublicUser(docId: string, data: Record<string, unknown>): Publi
     status: VALID_STATUSES.includes(data.status as UserStatusOption)
       ? (data.status as UserStatusOption)
       : 'Çevrimiçi',
+    statusNote: typeof data.statusNote === 'string' ? data.statusNote : '',
     isOnline: Boolean(data.isOnline),
     hideLastSeen: Boolean(data.hideLastSeen),
     lastSeenMs,
@@ -592,6 +621,12 @@ function mapDocToRoom(
   const moderatorIds = Array.isArray(data.moderatorIds)
     ? data.moderatorIds.filter((x): x is string => typeof x === 'string')
     : undefined;
+  const bannedIds = Array.isArray(data.bannedIds)
+    ? data.bannedIds.filter((x): x is string => typeof x === 'string')
+    : undefined;
+  const mutedMemberIds = Array.isArray(data.mutedMemberIds)
+    ? data.mutedMemberIds.filter((x): x is string => typeof x === 'string')
+    : undefined;
   const lastMessageAtMs =
     data.lastMessageAt instanceof Timestamp
       ? data.lastMessageAt.toMillis()
@@ -616,6 +651,14 @@ function mapDocToRoom(
     inviteCode: typeof data.inviteCode === 'string' ? data.inviteCode : undefined,
     memberIds,
     moderatorIds,
+    bannedIds,
+    mutedMemberIds,
+    rules: typeof data.rules === 'string' ? data.rules : undefined,
+    announcement: typeof data.announcement === 'string' ? data.announcement : undefined,
+    slowModeSeconds:
+      typeof data.slowModeSeconds === 'number' && Number.isFinite(data.slowModeSeconds)
+        ? data.slowModeSeconds
+        : 0,
     pinnedMessage: parsePinnedMessage(data.pinnedMessage),
     pinned: pinnedRoomIds.includes(id),
     joined,
@@ -1110,6 +1153,9 @@ export async function updateRoomDetailsDoc(
     description?: string;
     icon?: Room['icon'];
     privacy?: 'public' | 'private';
+    rules?: string;
+    announcement?: string;
+    slowModeSeconds?: number;
   },
   isOwner: boolean
 ): Promise<{ inviteCode?: string }> {
@@ -1127,6 +1173,15 @@ export async function updateRoomDetailsDoc(
   }
   if (typeof patch.description === 'string') {
     updateData.description = clampString(patch.description, 160);
+  }
+  if (typeof patch.rules === 'string') {
+    updateData.rules = clampString(patch.rules, 500);
+  }
+  if (typeof patch.announcement === 'string') {
+    updateData.announcement = clampString(patch.announcement, 300);
+  }
+  if (typeof patch.slowModeSeconds === 'number' && Number.isFinite(patch.slowModeSeconds)) {
+    updateData.slowModeSeconds = Math.max(0, Math.min(300, Math.round(patch.slowModeSeconds)));
   }
   if (patch.icon) {
     updateData.icon = patch.icon;
@@ -1164,6 +1219,59 @@ export async function updateRoomDetailsDoc(
     return { inviteCode: nextInviteCode };
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function banMemberFromRoomDoc(room: Room, memberUid: string): Promise<string[]> {
+  const roomId = sanitizeId(room.id);
+  const safeUid = sanitizeId(memberUid);
+  const currentBanned = Array.isArray(room.bannedIds) ? room.bannedIds : [];
+  const nextBanned = Array.from(new Set([...currentBanned, safeUid])).slice(0, 50);
+  try {
+    await deleteDoc(doc(db, 'rooms', roomId, 'members', safeUid)).catch(() => {});
+    await updateDoc(doc(db, 'rooms', roomId), {
+      bannedIds: nextBanned,
+      memberIds: arrayRemove(safeUid),
+      activeCount: Math.max(1, room.activeCount - 1),
+      updatedAt: serverTimestamp(),
+    });
+    return nextBanned;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `rooms/${roomId}`);
+  }
+}
+
+export async function unbanMemberFromRoomDoc(room: Room, memberUid: string): Promise<string[]> {
+  const roomId = sanitizeId(room.id);
+  const safeUid = sanitizeId(memberUid);
+  const currentBanned = Array.isArray(room.bannedIds) ? room.bannedIds : [];
+  const nextBanned = currentBanned.filter((id) => id !== safeUid);
+  try {
+    await updateDoc(doc(db, 'rooms', roomId), {
+      bannedIds: nextBanned,
+      updatedAt: serverTimestamp(),
+    });
+    return nextBanned;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `rooms/${roomId}`);
+  }
+}
+
+export async function toggleMuteRoomMemberDoc(room: Room, memberUid: string): Promise<string[]> {
+  const roomId = sanitizeId(room.id);
+  const safeUid = sanitizeId(memberUid);
+  const current = Array.isArray(room.mutedMemberIds) ? room.mutedMemberIds : [];
+  const next = current.includes(safeUid)
+    ? current.filter((id) => id !== safeUid)
+    : Array.from(new Set([...current, safeUid])).slice(0, 50);
+  try {
+    await updateDoc(doc(db, 'rooms', roomId), {
+      mutedMemberIds: next,
+      updatedAt: serverTimestamp(),
+    });
+    return next;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `rooms/${roomId}`);
   }
 }
 
@@ -1288,6 +1396,9 @@ function mapDocToChatMessage(id: string, data: Record<string, unknown>, myUid: s
     type: (data.type as ChatMessage['type']) || 'text',
     text: typeof data.text === 'string' ? data.text : undefined,
     mediaUrl: typeof data.mediaUrl === 'string' ? data.mediaUrl : undefined,
+    mediaUrls: Array.isArray(data.mediaUrls)
+      ? data.mediaUrls.filter((u): u is string => typeof u === 'string' && u.length > 0).slice(0, 4)
+      : undefined,
     mediaLabel: typeof data.mediaLabel === 'string' ? data.mediaLabel : undefined,
     docName: typeof data.docName === 'string' ? data.docName : undefined,
     docSize: typeof data.docSize === 'string' ? data.docSize : undefined,
@@ -1304,7 +1415,11 @@ function mapDocToChatMessage(id: string, data: Record<string, unknown>, myUid: s
     pollSelectedIndex: pollVotes && typeof pollVotes[myUid] === 'number' ? pollVotes[myUid] : undefined,
     quote:
       typeof data.quoteAuthor === 'string' && typeof data.quoteText === 'string'
-        ? { author: data.quoteAuthor, text: data.quoteText }
+        ? {
+            messageId: typeof data.quoteMessageId === 'string' && data.quoteMessageId ? data.quoteMessageId : undefined,
+            author: data.quoteAuthor,
+            text: data.quoteText,
+          }
         : undefined,
     edited: Boolean(data.edited),
     forwarded: Boolean(data.forwarded),
@@ -1381,6 +1496,13 @@ export async function sendRoomMessageDoc(
   if (msg.text) payload.text = clampString(msg.text, 1000);
   const safeMediaUrl = sanitizeMessageImageUrl(msg.mediaUrl);
   if (safeMediaUrl) payload.mediaUrl = safeMediaUrl;
+  if (Array.isArray(msg.mediaUrls) && msg.mediaUrls.length > 0) {
+    const safeUrls = msg.mediaUrls
+      .map((u) => sanitizeMessageImageUrl(u))
+      .filter((u): u is string => Boolean(u))
+      .slice(0, 4);
+    if (safeUrls.length > 0) payload.mediaUrls = safeUrls;
+  }
   if (msg.mediaLabel) payload.mediaLabel = clampString(msg.mediaLabel, 120);
   if (msg.docName) payload.docName = clampString(msg.docName, 120);
   if (msg.docSize) payload.docSize = clampString(msg.docSize, 32);
@@ -1390,6 +1512,7 @@ export async function sendRoomMessageDoc(
   if (msg.voiceDuration) payload.voiceDuration = clampString(msg.voiceDuration, 16);
   if (msg.audioData && msg.audioData.length <= 500000) payload.audioData = msg.audioData;
   if (msg.quote) {
+    if (msg.quote.messageId) payload.quoteMessageId = clampString(msg.quote.messageId, 128);
     payload.quoteAuthor = clampString(msg.quote.author, 60);
     payload.quoteText = clampString(msg.quote.text, 200);
   }
@@ -1532,6 +1655,11 @@ function mapStoryDocs(
     const viewerIds = Array.isArray(data.viewerIds)
       ? data.viewerIds.filter((x): x is string => typeof x === 'string' && x.length > 0)
       : undefined;
+    const audience: StoryItem['audience'] =
+      data.audience === 'close_friends' ? 'close_friends' : 'all';
+    const allowedViewerIds = Array.isArray(data.allowedViewerIds)
+      ? data.allowedViewerIds.filter((x): x is string => typeof x === 'string' && x.length > 0)
+      : undefined;
     const item: StoryItem = {
       id: d.id,
       media,
@@ -1543,6 +1671,11 @@ function mapStoryDocs(
       reactions,
       reactionUsers,
       viewerIds,
+      audience,
+      allowedViewerIds,
+      isHighlight: Boolean(data.isHighlight),
+      highlightTitle: typeof data.highlightTitle === 'string' ? data.highlightTitle : undefined,
+      archived: Boolean(data.archived),
     };
     const existing = grouped.get(authorId);
     if (existing) {
@@ -1576,38 +1709,52 @@ export function subscribePublicStories(
   onData: (stories: StoryUser[]) => void
 ): () => void {
   const path = 'stories';
-  const purgedIds = new Set<string>();
-  const q = query(collection(db, path), where('isPublic', '==', true), limit(50));
-  return onSnapshot(
-    q,
+  let publicDocs: QueryDocumentSnapshot<DocumentData>[] = [];
+  let closeFriendDocs: QueryDocumentSnapshot<DocumentData>[] = [];
+
+  const emitMerged = () => {
+    const map = new Map<string, QueryDocumentSnapshot<DocumentData>>();
+    for (const d of publicDocs) map.set(d.id, d);
+    for (const d of closeFriendDocs) map.set(d.id, d);
+    const mergedDocs = Array.from(map.values()).filter((d) => !d.data()?.archived);
+    onData(mapStoryDocs(mergedDocs, myUid));
+  };
+
+  const qPublic = query(collection(db, path), where('isPublic', '==', true), limit(50));
+  const unsubPublic = onSnapshot(
+    qPublic,
     (snapshot) => {
-      const now = Date.now();
-      const expiredOwnIds: string[] = [];
-      snapshot.docs.forEach((d) => {
-        const data = d.data() as Record<string, unknown>;
-        if (
-          data.authorId === myUid &&
-          !purgedIds.has(d.id) &&
-          data.createdAt instanceof Timestamp &&
-          !isStoryActive(data.createdAt.toMillis(), now)
-        ) {
-          purgedIds.add(d.id);
-          expiredOwnIds.push(d.id);
-        }
-      });
-      onData(mapStoryDocs(snapshot.docs, myUid));
-      if (expiredOwnIds.length > 0) {
-        window.setTimeout(() => {
-          expiredOwnIds.forEach((id) => {
-            void deleteDoc(doc(db, path, id)).catch(() => {});
-          });
-        }, 0);
-      }
+      publicDocs = snapshot.docs;
+      emitMerged();
     },
     (error) => {
       console.warn('Stories listener warning:', error);
     }
   );
+
+  let unsubClose = () => {};
+  if (myUid) {
+    const qClose = query(
+      collection(db, path),
+      where('allowedViewerIds', 'array-contains', myUid),
+      limit(30)
+    );
+    unsubClose = onSnapshot(
+      qClose,
+      (snapshot) => {
+        closeFriendDocs = snapshot.docs;
+        emitMerged();
+      },
+      (error) => {
+        console.warn('Close friends stories listener warning:', error);
+      }
+    );
+  }
+
+  return () => {
+    unsubPublic();
+    unsubClose();
+  };
 }
 
 export async function fetchPublicStories(myUid: string): Promise<StoryUser[]> {
@@ -1632,19 +1779,28 @@ export async function publishStoryDoc(
   if (!safeMedia) {
     throw new Error('Hikaye görseli geçersiz veya boyutu çok büyük.');
   }
+  const isCloseFriends = item.audience === 'close_friends';
+  const allowedViewerIds = isCloseFriends
+    ? Array.from(new Set([user.uid, ...(profile.closeFriends ?? [])])).slice(0, 100)
+    : undefined;
+  const docPayload: Record<string, unknown> = {
+    authorId: user.uid,
+    authorName: clampString(profile.name, 40) || 'Kullanıcı',
+    authorHandle: sanitizeHandle(profile.handle, profile.name),
+    authorAvatar: sanitizeSafeUrl(profile.avatar, ''),
+    mediaUrl: safeMedia,
+    location: clampString(item.location, 60),
+    caption: clampString(item.caption, 120),
+    music: clampString(item.music, 80),
+    isPublic: !isCloseFriends,
+    audience: isCloseFriends ? 'close_friends' : 'all',
+    createdAt: serverTimestamp(),
+  };
+  if (allowedViewerIds) {
+    docPayload.allowedViewerIds = allowedViewerIds;
+  }
   try {
-    await setDoc(doc(db, 'stories', storyId), {
-      authorId: user.uid,
-      authorName: clampString(profile.name, 40) || 'Kullanıcı',
-      authorHandle: sanitizeHandle(profile.handle, profile.name),
-      authorAvatar: sanitizeSafeUrl(profile.avatar, ''),
-      mediaUrl: safeMedia,
-      location: clampString(item.location, 60),
-      caption: clampString(item.caption, 120),
-      music: clampString(item.music, 80),
-      isPublic: true,
-      createdAt: serverTimestamp(),
-    });
+    await setDoc(doc(db, 'stories', storyId), docPayload);
     return storyId;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -1693,6 +1849,167 @@ export async function markStoryViewedDoc(storyId: string, viewerUid: string): Pr
       console.warn('Story view record warning:', error);
     }
   }
+}
+
+export async function updateStoryHighlightDoc(
+  storyId: string,
+  patch: { isHighlight?: boolean; highlightTitle?: string; archived?: boolean }
+): Promise<void> {
+  const safeId = sanitizeId(storyId);
+  const path = `stories/${safeId}`;
+  const payload: Record<string, unknown> = {};
+  if (typeof patch.isHighlight === 'boolean') payload.isHighlight = patch.isHighlight;
+  if (typeof patch.highlightTitle === 'string') payload.highlightTitle = clampString(patch.highlightTitle, 40);
+  if (typeof patch.archived === 'boolean') payload.archived = patch.archived;
+  try {
+    await updateDoc(doc(db, 'stories', safeId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+function mapRawStoryItem(d: QueryDocumentSnapshot<DocumentData>): StoryItem | null {
+  const data = d.data() as Record<string, unknown>;
+  const media = sanitizeMessageImageUrl(
+    typeof data.mediaUrl === 'string' ? data.mediaUrl : undefined
+  );
+  if (!media) return null;
+  const createdAtMs =
+    data.createdAt instanceof Timestamp ? data.createdAt.toMillis() : Date.now();
+  return {
+    id: d.id,
+    media,
+    time: formatFirestoreTime(data.createdAt),
+    music: typeof data.music === 'string' ? data.music : '',
+    location: typeof data.location === 'string' ? data.location : '',
+    caption: typeof data.caption === 'string' ? data.caption : '',
+    createdAtMs,
+    reactions:
+      data.reactions && typeof data.reactions === 'object'
+        ? (data.reactions as Record<string, number>)
+        : undefined,
+    reactionUsers: parseReactionUsers(data.reactionUsers),
+    viewerIds: Array.isArray(data.viewerIds)
+      ? data.viewerIds.filter((x): x is string => typeof x === 'string' && x.length > 0)
+      : undefined,
+    audience: data.audience === 'close_friends' ? 'close_friends' : 'all',
+    allowedViewerIds: Array.isArray(data.allowedViewerIds)
+      ? data.allowedViewerIds.filter((x): x is string => typeof x === 'string' && x.length > 0)
+      : undefined,
+    isHighlight: Boolean(data.isHighlight),
+    highlightTitle: typeof data.highlightTitle === 'string' ? data.highlightTitle : undefined,
+    archived: Boolean(data.archived),
+  };
+}
+
+export function subscribeMyStoriesArchive(
+  myUid: string,
+  onData: (items: StoryItem[]) => void
+): () => void {
+  const q = query(
+    collection(db, 'stories'),
+    where('authorId', '==', myUid),
+    limit(50)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items = snapshot.docs
+        .map(mapRawStoryItem)
+        .filter((x): x is StoryItem => Boolean(x))
+        .sort((a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0));
+      onData(items);
+    },
+    (error) => {
+      console.warn('Story archive listener warning:', error);
+    }
+  );
+}
+
+export function subscribeUserHighlights(
+  targetUid: string,
+  onData: (items: StoryItem[]) => void
+): () => void {
+  const q = query(
+    collection(db, 'stories'),
+    where('authorId', '==', targetUid),
+    where('isPublic', '==', true),
+    limit(50)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items = snapshot.docs
+        .map(mapRawStoryItem)
+        .filter((x): x is StoryItem => Boolean(x && x.isHighlight))
+        .sort((a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0));
+      onData(items);
+    },
+    (error) => {
+      console.warn('User highlights listener warning:', error);
+    }
+  );
+}
+
+export async function addRoomModLogDoc(
+  roomId: string,
+  entry: {
+    actorId: string;
+    actorName: string;
+    action: string;
+    targetName?: string;
+    details?: string;
+  }
+): Promise<void> {
+  const safeRoomId = sanitizeId(roomId);
+  const logId = `log_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const payload: Record<string, unknown> = {
+    id: logId,
+    actorId: sanitizeId(entry.actorId),
+    actorName: clampString(entry.actorName, 40) || 'Yönetici',
+    action: clampString(entry.action, 40) || 'işlem',
+    createdAt: serverTimestamp(),
+  };
+  if (entry.targetName) payload.targetName = clampString(entry.targetName, 60);
+  if (entry.details) payload.details = clampString(entry.details, 200);
+  try {
+    await setDoc(doc(db, 'rooms', safeRoomId, 'modLogs', logId), payload);
+  } catch (error) {
+    console.warn('Room mod log write warning:', error);
+  }
+}
+
+export function subscribeRoomModLogs(
+  roomId: string,
+  onData: (logs: RoomModLog[]) => void
+): () => void {
+  const safeRoomId = sanitizeId(roomId);
+  const q = query(
+    collection(db, 'rooms', safeRoomId, 'modLogs'),
+    orderBy('createdAt', 'desc'),
+    limit(30)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const logs: RoomModLog[] = snapshot.docs.map((d) => {
+        const data = d.data() as Record<string, unknown>;
+        return {
+          id: d.id,
+          actorId: String(data.actorId || ''),
+          actorName: String(data.actorName || 'Yönetici'),
+          action: String(data.action || ''),
+          targetName: typeof data.targetName === 'string' ? data.targetName : undefined,
+          details: typeof data.details === 'string' ? data.details : undefined,
+          createdAtMs: data.createdAt instanceof Timestamp ? data.createdAt.toMillis() : Date.now(),
+        };
+      });
+      onData(logs);
+    },
+    (error) => {
+      console.warn('Room mod logs listener warning:', error);
+    }
+  );
 }
 
 export function getDmThreadId(uidA: string, uidB: string): string {
@@ -1959,6 +2276,13 @@ export async function sendDmMessageDoc(
   if (msg.text) payload.text = clampString(msg.text, 1000);
   const safeMediaUrl = sanitizeMessageImageUrl(msg.mediaUrl);
   if (safeMediaUrl) payload.mediaUrl = safeMediaUrl;
+  if (Array.isArray(msg.mediaUrls) && msg.mediaUrls.length > 0) {
+    const safeUrls = msg.mediaUrls
+      .map((u) => sanitizeMessageImageUrl(u))
+      .filter((u): u is string => Boolean(u))
+      .slice(0, 4);
+    if (safeUrls.length > 0) payload.mediaUrls = safeUrls;
+  }
   if (msg.mediaLabel) payload.mediaLabel = clampString(msg.mediaLabel, 120);
   if (msg.docName) payload.docName = clampString(msg.docName, 120);
   if (msg.docSize) payload.docSize = clampString(msg.docSize, 32);
@@ -1968,6 +2292,7 @@ export async function sendDmMessageDoc(
   if (msg.voiceDuration) payload.voiceDuration = clampString(msg.voiceDuration, 16);
   if (msg.audioData && msg.audioData.length <= 500000) payload.audioData = msg.audioData;
   if (msg.quote) {
+    if (msg.quote.messageId) payload.quoteMessageId = clampString(msg.quote.messageId, 128);
     payload.quoteAuthor = clampString(msg.quote.author, 60);
     payload.quoteText = clampString(msg.quote.text, 200);
   }

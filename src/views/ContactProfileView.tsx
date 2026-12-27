@@ -12,6 +12,7 @@ import {
   MessageCircle,
   Phone,
   Play,
+  Sparkles,
   Video,
   X,
 } from 'lucide-react';
@@ -23,8 +24,10 @@ interface ContactProfileViewProps {
   contact: ContactProfile;
   commonRooms: Room[];
   stories?: StoryItem[];
+  highlights?: StoryItem[];
   hasUnseenStory?: boolean;
   onOpenStory?: (itemIndex?: number) => void;
+  onOpenHighlight?: (item: StoryItem) => void;
   sharedMedia?: SharedMediaItem[];
   sharedDocs?: { id: string; name: string; meta: string; data?: string }[];
   isBlocked: boolean;
@@ -42,8 +45,10 @@ export function ContactProfileView({
   contact,
   commonRooms,
   stories = [],
+  highlights = [],
   hasUnseenStory = false,
   onOpenStory,
+  onOpenHighlight,
   sharedMedia,
   sharedDocs,
   isBlocked,
@@ -168,11 +173,16 @@ export function ContactProfileView({
             </div>
           )}
 
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col items-center gap-1">
             <h2 className="text-[22px] font-semibold text-white">
               {contact.name}
             </h2>
             <p className="text-[13px] text-on-surface-variant">{contact.handle}</p>
+            {contact.statusNote && (
+              <p className="mt-1 px-3 py-1 rounded-full bg-surface-container border border-outline-variant text-[12px] text-highlight-yellow max-w-sm">
+                “{contact.statusNote}”
+              </p>
+            )}
             <p className="text-[14px] text-white/85 max-w-md mt-1">
               {contact.bio}
             </p>
@@ -259,6 +269,40 @@ export function ContactProfileView({
                       {story.time}
                     </span>
                   </div>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Contact Highlights Strip */}
+        {highlights.length > 0 && onOpenHighlight && (
+          <section className="flex flex-col gap-3">
+            <h3 className="text-[14px] font-semibold text-white px-1 flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4 text-highlight-yellow" />
+              <span>Öne Çıkanlar ({highlights.length})</span>
+            </h3>
+            <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+              {highlights.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onOpenHighlight(item)}
+                  className="flex flex-col items-center gap-1.5 shrink-0 w-[72px] cursor-pointer group"
+                >
+                  <span className="p-0.5 rounded-full bg-gradient-to-tr from-highlight-yellow to-primary">
+                    <span className="block p-0.5 rounded-full bg-background">
+                      <SafeImage
+                        src={item.media}
+                        alt={item.highlightTitle || item.caption || 'Öne çıkan hikaye'}
+                        fallbackLabel={contact.name}
+                        className="w-14 h-14 rounded-full object-cover group-hover:scale-105 transition-transform"
+                      />
+                    </span>
+                  </span>
+                  <span className="text-[11px] text-white/85 truncate max-w-full">
+                    {item.highlightTitle || item.caption || 'Öne Çıkan'}
+                  </span>
                 </button>
               ))}
             </div>

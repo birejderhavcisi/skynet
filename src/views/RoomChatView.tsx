@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Ban,
   BarChart3,
   Bell,
   BellOff,
@@ -8,6 +9,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronUp,
+  Clock,
   Copy,
   Crown,
   Download,
@@ -20,12 +22,14 @@ import {
   Link2,
   LogOut,
   MapPin,
+  Megaphone,
   Mic,
   MoreHorizontal,
   Pencil,
   Pin,
   Plus,
   RefreshCw,
+  ScrollText,
   Search,
   Send,
   Settings,
@@ -36,6 +40,9 @@ import {
   Trash2,
   UserMinus,
   UserPlus,
+  Users,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import type {
@@ -44,18 +51,32 @@ import type {
   PinnedMessageSummary,
   Room,
   RoomIconKey,
+  RoomModLog,
   RouteName,
 } from '../types';
 import type { CloudDirectoryUser } from '../components/modals/NewChatModal';
 import { EmojiPickerPopover } from '../components/EmojiPickerPopover';
 import { HighlightText } from '../components/HighlightText';
+import { MediaAlbumBubble } from '../components/MediaAlbumBubble';
 import { RichMessageText } from '../components/RichMessageText';
 import { DeleteConfirmModal, MessageActionSheet } from '../components/MessageActionSheet';
 import { InviteMembersModal } from '../components/modals/InviteMembersModal';
+import { ImageCaptionModal } from '../components/modals/ImageCaptionModal';
 import { SharedMediaModal } from '../components/modals/SharedMediaModal';
 import { RoomIcon, SafeImage } from '../components/SkyNetLogo';
 import { VoiceMessagePlayer } from '../components/VoiceMessagePlayer';
-import { buildLocationMapUrl, isPeerBlocked } from '../utils/chatLogic';
+import {
+  buildLocationMapUrl,
+  getMessageDateLabel,
+  isPeerBlocked,
+  isSameCalendarDay,
+} from '../utils/chatLogic';
+import {
+  downloadTextFile,
+  formatChatAsJson,
+  formatChatAsTxt,
+  sanitizeExportFilename,
+} from '../utils/exportChat';
 import { getDraft, setDraft } from '../utils/preferences';
 import {
   MAX_DOC_BYTES,
@@ -114,7 +135,15 @@ interface RoomChatViewProps {
   onToggleMute?: () => void;
   onUpdateRoom?: (
     roomId: string,
-    patch: { tag?: string; description?: string; icon?: RoomIconKey; privacy?: 'public' | 'private' }
+    patch: {
+      tag?: string;
+      description?: string;
+      icon?: RoomIconKey;
+      privacy?: 'public' | 'private';
+      rules?: string;
+      announcement?: string;
+      slowModeSeconds?: number;
+    }
   ) => void;
   onDeleteRoom?: (roomId: string) => void;
   hasMoreMessages?: boolean;
@@ -148,6 +177,12 @@ interface RoomChatViewProps {
   chatWallpaperClass?: string;
   onDraftChange?: (key: string, value: string) => void;
   currentHandle?: string;
+  currentUser?: { uid: string; name: string; handle: string; avatar: string };
+  initialUnreadCount?: number;
+  onBanMember?: (roomId: string, memberUid: string) => void;
+  onUnbanMember?: (roomId: string, memberUid: string) => void;
+  onToggleMuteMember?: (roomId: string, memberUid: string) => void;
+  modLogs?: RoomModLog[];
 }
 
 function nowTime() {
@@ -205,8 +240,15 @@ export function RoomChatView({
   chatWallpaperClass = 'chat-wallpaper-night',
   onDraftChange,
   currentHandle,
+  currentUser,
+  initialUnreadCount = 0,
+  onBanMember,
+  onUnbanMember,
+  onToggleMuteMember,
+  modLogs = [],
 }: RoomChatViewProps) {
   const draftKey = `room:${room.id}`;
+  const capturedUnreadRef = useRef<number>(initialUnreadCount);
   const [text, setText] = useState(() => getDraft(draftKey));
   const [quote, setQuote] = useState<MessageQuote | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -219,12 +261,19 @@ export function RoomChatView({
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [pendingVoice, setPendingVoice] = useState<{ audioData: string; duration: string } | null>(null);
   const [infoOpen, setInfoOpen] = useState(false);
+  const [infoTab, setInfoTab] = useState<'info' | 'members'>('info');
+  const [memberFilter, setMemberFilter] = useState<'all' | 'online' | 'invite'>('all');
   const [invitedUids, setInvitedUids] = useState<string[]>([]);
   const [editingRoom, setEditingRoom] = useState(false);
   const [draftTag, setDraftTag] = useState(room.tag);
   const [draftDesc, setDraftDesc] = useState(room.description);
   const [draftIcon, setDraftIcon] = useState<RoomIconKey>(room.icon);
   const [draftPrivacy, setDraftPrivacy] = useState<'public' | 'private'>(room.privacy);
+  const [draftRules, setDraftRules] = useState(room.rules ?? '');
+  const [draftAnnouncement, setDraftAnnouncement] = useState(room.announcement ?? '');
+  const [draftSlowMode, setDraftSlowMode] = useState<number>(room.slowModeSeconds ?? 0);
+  const [announcementDismissed, setAnnouncementDismissed] = useState(false);
+  const [slowModeLeft, setSlowModeLeft] = useState(0);
   const [transferConfirmUid, setTransferConfirmUid] = useState<string | null>(null);
   const [deleteRoomConfirmOpen, setDeleteRoomConfirmOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -233,13 +282,38 @@ export function RoomChatView({
   const [deleteTarget, setDeleteTarget] = useState<ChatMessage | null>(null);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [previewImage, setPreviewImage] = useState<{ url: string; label: string } | null>(null);
+  const [pendingImages, setPendingImages] = useState<string[]>([]);
+  const [pendingImageLabels, setPendingImageLabels] = useState<string[]>([]);
+  const [showScrollDown, setShowScrollDown] = useState(false);
+  const [unreadBelowCount, setUnreadBelowCount] = useState(0);
+  const [modLogsOpen, setModLogsOpen] = useState(false);
 
   useEffect(() => {
+    capturedUnreadRef.current = initialUnreadCount;
     setText(getDraft(`room:${room.id}`));
     setPendingVoice(null);
+    setPendingImages([]);
+    setPendingImageLabels([]);
+    setShowScrollDown(false);
+    setUnreadBelowCount(0);
+    setModLogsOpen(false);
     setEmojiOpen(false);
     setTransferConfirmUid(null);
+    setAnnouncementDismissed(false);
+    setSlowModeLeft(0);
   }, [room.id]);
+
+  useEffect(() => {
+    setAnnouncementDismissed(false);
+  }, [room.announcement]);
+
+  useEffect(() => {
+    if (slowModeLeft <= 0) return;
+    const t = window.setTimeout(() => {
+      setSlowModeLeft((s) => Math.max(0, s - 1));
+    }, 1000);
+    return () => window.clearTimeout(t);
+  }, [slowModeLeft]);
 
   const mentionMatch = text.match(/(?:^|\s)@([a-zA-Z0-9_.-]{0,20})$/);
   const mentionCandidates = mentionMatch
@@ -274,6 +348,7 @@ export function RoomChatView({
   const longPressTimerRef = useRef<number | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
   const hasInitialScrollRef = useRef(false);
+  const isNearBottomRef = useRef(true);
   const seenMsgIdsRef = useRef<Set<string>>(new Set());
   const animatedMsgIdsRef = useRef<Set<string>>(new Set());
   const onTypingChangeRef = useRef(onTypingChange);
@@ -334,22 +409,31 @@ export function RoomChatView({
       return;
     }
 
+    let newIncomingCount = 0;
     let hasNewMessage = false;
+    let lastIsMe = false;
     messages.forEach((m) => {
       if (!seenMsgIdsRef.current.has(m.id)) {
         seenMsgIdsRef.current.add(m.id);
         hasNewMessage = true;
+        if (m.sender === 'me') lastIsMe = true;
+        else if (m.sender !== 'system') newIncomingCount += 1;
       }
     });
 
     if (el && (hasNewMessage || typingUsers.length > 0)) {
-      const prefersReduced =
-        typeof window !== 'undefined' &&
-        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      el.scrollTo({
-        top: el.scrollHeight,
-        behavior: prefersReduced ? 'auto' : 'smooth',
-      });
+      if (isNearBottomRef.current || lastIsMe) {
+        const prefersReduced =
+          typeof window !== 'undefined' &&
+          window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        el.scrollTo({
+          top: el.scrollHeight,
+          behavior: prefersReduced ? 'auto' : 'smooth',
+        });
+        setUnreadBelowCount(0);
+      } else if (newIncomingCount > 0) {
+        setUnreadBelowCount((c) => c + newIncomingCount);
+      }
     }
   }, [messages, typingUsers.length]);
 
@@ -386,10 +470,14 @@ export function RoomChatView({
     return () => window.removeEventListener('keydown', onKey);
   }, [previewImage]);
 
-  const scrollToMessage = (msgId: string) => {
+  const scrollToMessage = (msgId?: string, notFoundMsg = 'Orijinal mesaj bu görünümde bulunamadı') => {
+    if (!msgId) {
+      onShowToast(notFoundMsg);
+      return;
+    }
     const node = document.getElementById(`room-msg-${msgId}`);
     if (!node) {
-      onShowToast('Sabitlenen mesaj bu görünümde bulunamadı');
+      onShowToast(notFoundMsg);
       return;
     }
     node.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -398,10 +486,46 @@ export function RoomChatView({
     highlightTimerRef.current = window.setTimeout(() => setHighlightedId(null), 1600);
   };
 
+  const handleListScroll = () => {
+    const el = listRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distanceFromBottom < 220;
+    isNearBottomRef.current = nearBottom;
+    setShowScrollDown(!nearBottom);
+    if (nearBottom && unreadBelowCount > 0) {
+      setUnreadBelowCount(0);
+    }
+  };
+
+  const scrollToBottom = () => {
+    const el = listRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    isNearBottomRef.current = true;
+    setShowScrollDown(false);
+    setUnreadBelowCount(0);
+  };
+
+  const startSlowModeCooldown = () => {
+    const secs = room.slowModeSeconds ?? 0;
+    const ownerOrMod =
+      isOwner ||
+      (Boolean(currentUid) && room.ownerId === currentUid) ||
+      Boolean(currentUid && room.moderatorIds?.includes(currentUid));
+    if (secs > 0 && !ownerOrMod) {
+      setSlowModeLeft(secs);
+    }
+  };
+
   const submitText = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const cleaned = text.trim();
     if (!cleaned) return;
+    if (slowModeLeft > 0) {
+      onShowToast(`Yavaş mod aktif · ${slowModeLeft} saniye bekle`);
+      return;
+    }
     onSendMessage(room.id, {
       id: `rm-me-${Date.now()}`,
       sender: 'me',
@@ -416,29 +540,69 @@ export function RoomChatView({
     setEmojiOpen(false);
     setQuote(null);
     emitTypingStop();
+    startSlowModeCooldown();
   };
 
   const handlePhotoFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const files = Array.from(e.target.files ?? []);
     e.target.value = '';
-    if (!file) return;
+    if (files.length === 0) return;
+    if (files.length > 4) {
+      onShowToast('Tek mesajda en fazla 4 fotoğraf gönderebilirsin. İlk 4 fotoğraf seçildi.');
+    }
+    const picked = files.slice(0, 4);
     try {
-      const mediaUrl = await compressImageForChat(file);
-      onSendMessage(room.id, {
-        id: `rm-img-${Date.now()}`,
-        sender: 'me',
-        type: 'image',
-        mediaUrl,
-        mediaLabel: file.name,
-        time: nowTime(),
-      });
+      const targetLimit = picked.length === 1 ? undefined : 200000;
+      const mediaUrls = await Promise.all(
+        picked.map((f) => compressImageForChat(f, targetLimit))
+      );
+      setPendingImages(mediaUrls);
+      setPendingImageLabels(picked.map((f) => f.name));
       setTrayOpen(false);
-      onShowToast('Fotoğraf odaya gönderildi');
     } catch (err) {
       onShowToast(
         err instanceof Error ? err.message : 'Fotoğraf işlenemedi. Farklı bir görsel dene.'
       );
     }
+  };
+
+  const handleSendPendingImages = (caption: string) => {
+    if (pendingImages.length === 0) return;
+    if (slowModeLeft > 0) {
+      onShowToast(`Yavaş mod aktif · ${slowModeLeft} saniye bekle`);
+      return;
+    }
+    const cleanedCaption = caption.trim();
+    if (pendingImages.length === 1) {
+      onSendMessage(room.id, {
+        id: `rm-img-${Date.now()}`,
+        sender: 'me',
+        type: 'image',
+        mediaUrl: pendingImages[0],
+        mediaLabel: pendingImageLabels[0] || 'Fotoğraf',
+        text: cleanedCaption || undefined,
+        time: nowTime(),
+        quote: quote ?? undefined,
+      });
+      onShowToast('Fotoğraf odaya gönderildi');
+    } else {
+      onSendMessage(room.id, {
+        id: `rm-img-${Date.now()}`,
+        sender: 'me',
+        type: 'image',
+        mediaUrl: pendingImages[0],
+        mediaUrls: pendingImages,
+        mediaLabel: `${pendingImages.length} fotoğraf`,
+        text: cleanedCaption || undefined,
+        time: nowTime(),
+        quote: quote ?? undefined,
+      });
+      onShowToast(`${pendingImages.length} fotoğraflık albüm odaya gönderildi`);
+    }
+    setPendingImages([]);
+    setPendingImageLabels([]);
+    setQuote(null);
+    startSlowModeCooldown();
   };
 
   const handleDocFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -602,6 +766,57 @@ export function RoomChatView({
     !resolvedIsOwner &&
     Boolean(currentUid && room.moderatorIds && room.moderatorIds.includes(currentUid));
   const canManageRoom = resolvedIsOwner || resolvedIsModerator;
+  const isMutedInRoom = Boolean(
+    currentUid && room.mutedMemberIds?.includes(currentUid) && !canManageRoom
+  );
+  const bannedUids = room.bannedIds ?? [];
+
+  const memberUidSet = new Set<string>(
+    [...(room.memberIds ?? []), room.ownerId].filter((id): id is string => Boolean(id))
+  );
+  const selfIsInRoom = Boolean(
+    currentUid && (memberUidSet.has(currentUid) || resolvedIsOwner || room.joined)
+  );
+  type DisplayRoomMember = CloudDirectoryUser & { isSelf?: boolean };
+  const resolvedRoomMembers: DisplayRoomMember[] = [];
+  if (selfIsInRoom && currentUid) {
+    resolvedRoomMembers.push({
+      uid: currentUid,
+      name: currentUser?.name || 'Sen',
+      handle: currentUser?.handle || currentHandle || '',
+      avatar: currentUser?.avatar || '',
+      online: true,
+      isSelf: true,
+    });
+  }
+  for (const u of cloudUsers) {
+    if (u.uid !== currentUid && memberUidSet.has(u.uid)) {
+      resolvedRoomMembers.push(u);
+    }
+  }
+  const roleRank = (uid: string) =>
+    uid === room.ownerId ? 0 : room.moderatorIds?.includes(uid) ? 1 : 2;
+  resolvedRoomMembers.sort((a, b) => {
+    const rDiff = roleRank(a.uid) - roleRank(b.uid);
+    if (rDiff !== 0) return rDiff;
+    if (a.online !== b.online) return a.online ? -1 : 1;
+    return a.name.localeCompare(b.name, 'tr');
+  });
+  const onlineRoomMembers = resolvedRoomMembers.filter((m) => m.online);
+  const invitableUsers = cloudUsers.filter(
+    (u) => u.uid !== currentUid && !memberUidSet.has(u.uid)
+  );
+  const displayedMemberCount =
+    resolvedRoomMembers.length > 0 ? resolvedRoomMembers.length : room.activeCount;
+  const openMembersPanel = (filter: 'all' | 'online' | 'invite' = 'all') => {
+    setInfoTab('members');
+    setMemberFilter(filter);
+    setInfoOpen(true);
+  };
+  const openInfoPanel = () => {
+    setInfoTab('info');
+    setInfoOpen(true);
+  };
 
   return (
     <div className="skynet-page-in flex-1 min-h-0 h-full max-h-dvh flex flex-col bg-background text-white overflow-hidden">
@@ -619,7 +834,7 @@ export function RoomChatView({
             </button>
             <button
               type="button"
-              onClick={() => setInfoOpen(true)}
+              onClick={() => openMembersPanel('all')}
               className="flex items-center gap-3 min-w-0 rounded-full pr-3 py-1 hover:bg-surface-container transition-colors text-left cursor-pointer"
             >
               <span className="w-10 h-10 rounded-full bg-surface-container border border-outline-variant flex items-center justify-center text-highlight-yellow shrink-0">
@@ -642,13 +857,13 @@ export function RoomChatView({
                   }`}
                 >
                   {typingLabel ||
-                    `${room.activeCount} aktif · ${room.privacy === 'private' ? 'Özel' : 'Açık oda'}`}
+                    `${displayedMemberCount} üye · ${onlineRoomMembers.length} çevrimiçi`}
                 </p>
               </div>
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -656,7 +871,7 @@ export function RoomChatView({
                 if (searchOpen) setSearchQuery('');
               }}
               aria-label="Odada ara"
-              className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+              className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
                 searchOpen
                   ? 'bg-surface-container-high text-primary'
                   : 'text-on-surface-variant hover:text-white hover:bg-surface-container'
@@ -665,30 +880,38 @@ export function RoomChatView({
               <Search className="w-[18px] h-[18px]" />
             </button>
 
-            {cloudUsers.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setInfoOpen(true)}
-                className="hidden sm:flex items-center -space-x-2 mr-1 cursor-pointer"
-                aria-label="Üyeleri gör"
-              >
-                {cloudUsers.slice(0, 3).map((member) => (
-                  <SafeImage
-                    key={member.uid}
-                    src={member.avatar}
-                    alt={member.name}
-                    fallbackLabel={member.name}
-                    className="w-7 h-7 rounded-full object-cover border-2 border-surface-elevated"
-                  />
-                ))}
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => openMembersPanel(onlineRoomMembers.length > 0 ? 'online' : 'all')}
+              aria-label={`Odadaki üyeleri gör (${displayedMemberCount} üye, ${onlineRoomMembers.length} çevrimiçi)`}
+              title="Aktif üyeleri gör"
+              className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-full bg-surface-container border border-outline-variant hover:border-status-connected/60 text-white transition-colors cursor-pointer"
+            >
+              {resolvedRoomMembers.length > 0 && (
+                <span className="hidden sm:flex items-center -space-x-2">
+                  {resolvedRoomMembers.slice(0, 3).map((member) => (
+                    <SafeImage
+                      key={member.uid}
+                      src={member.avatar}
+                      alt={member.name}
+                      fallbackLabel={member.name}
+                      className="w-5 h-5 rounded-full object-cover border border-surface-elevated"
+                    />
+                  ))}
+                </span>
+              )}
+              <Users className="w-4 h-4 sm:hidden text-status-connected" />
+              <span className="w-1.5 h-1.5 rounded-full bg-status-connected shrink-0 hidden sm:inline-block" />
+              <span className="text-[12px] font-semibold tabular-nums">
+                {onlineRoomMembers.length}
+              </span>
+            </button>
 
             <button
               type="button"
-              onClick={() => setInfoOpen(true)}
+              onClick={openInfoPanel}
               aria-label="Oda bilgileri ve ayarlar"
-              className="w-10 h-10 rounded-full flex items-center justify-center text-on-surface-variant hover:text-white hover:bg-surface-container active:scale-95 transition-all cursor-pointer"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center text-on-surface-variant hover:text-white hover:bg-surface-container active:scale-95 transition-all cursor-pointer"
             >
               <Settings className="w-[18px] h-[18px]" />
             </button>
@@ -808,6 +1031,38 @@ export function RoomChatView({
           </div>
         )}
 
+        {/* Room Announcement Banner */}
+        {room.announcement && !announcementDismissed && (
+          <div className="skynet-dropdown-in px-4 sm:px-6 py-2 bg-highlight-yellow/10 border-t border-highlight-yellow/25 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <Megaphone className="w-3.5 h-3.5 text-highlight-yellow shrink-0" />
+              <p className="text-[12px] text-white/95 truncate">
+                <span className="font-semibold text-highlight-yellow">Duyuru:</span>{' '}
+                {room.announcement}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAnnouncementDismissed(true)}
+              aria-label="Duyuruyu gizle"
+              className="w-6 h-6 rounded-full flex items-center justify-center text-on-surface-variant hover:text-white shrink-0 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* Slow Mode Indicator */}
+        {(room.slowModeSeconds ?? 0) > 0 && (
+          <div className="px-4 sm:px-6 py-1 bg-surface-container/60 border-t border-outline-variant/60 flex items-center justify-center gap-1.5 text-[11px] text-on-surface-variant">
+            <Clock className="w-3 h-3 text-primary shrink-0" />
+            <span>
+              Yavaş mod açık · {room.slowModeSeconds} sn aralıkla mesaj
+              {slowModeLeft > 0 ? ` (${slowModeLeft} sn kaldı)` : ''}
+            </span>
+          </div>
+        )}
+
         {/* Per-Room Pinned Message Banner (Only shown when a message is pinned in this room) */}
         {pinnedMessage && (
           <div className="skynet-dropdown-in px-4 sm:px-6 py-2 bg-surface-container/80 border-t border-outline-variant flex items-center justify-between gap-2">
@@ -837,8 +1092,10 @@ export function RoomChatView({
       </header>
 
       {/* Messages */}
+      <div className="relative flex-1 min-h-0 flex flex-col">
       <div
         ref={listRef}
+        onScroll={handleListScroll}
         className={`flex-1 min-h-0 overflow-y-auto overscroll-contain no-scrollbar px-4 sm:px-6 lg:px-10 py-5 ${chatWallpaperClass}`}
       >
         <div className="max-w-3xl w-full mx-auto flex flex-col gap-3">
@@ -870,7 +1127,43 @@ export function RoomChatView({
               </p>
             </div>
           ) : (
-            visibleMessages.map((msg) => {
+            (() => {
+              const unreadAnchorIdx =
+                capturedUnreadRef.current > 0 && visibleMessages.length > 0
+                  ? Math.max(0, visibleMessages.length - capturedUnreadRef.current)
+                  : -1;
+              return visibleMessages.map((msg, idx) => {
+                const prevMsg = idx > 0 ? visibleMessages[idx - 1] : null;
+                const showDateDivider =
+                  Boolean(msg.createdAtMs) &&
+                  (!prevMsg?.createdAtMs ||
+                    !isSameCalendarDay(prevMsg.createdAtMs, msg.createdAtMs!));
+                const showUnreadDivider =
+                  idx === unreadAnchorIdx && msg.sender !== 'me';
+                const dateLabel = msg.createdAtMs
+                  ? getMessageDateLabel(msg.createdAtMs)
+                  : '';
+                const dividers = (showDateDivider || showUnreadDivider) ? (
+                  <div className="flex flex-col gap-2.5 my-1">
+                    {showDateDivider && dateLabel && (
+                      <div className="flex justify-center">
+                        <span className="px-3 py-1 rounded-full bg-surface-container/90 border border-outline-variant text-[11px] font-medium text-on-surface-variant">
+                          {dateLabel}
+                        </span>
+                      </div>
+                    )}
+                    {showUnreadDivider && (
+                      <div className="flex items-center gap-3 py-1">
+                        <span className="flex-1 h-px bg-primary/40" />
+                        <span className="text-[11px] font-semibold text-primary shrink-0">
+                          Okunmamış mesajlar
+                        </span>
+                        <span className="flex-1 h-px bg-primary/40" />
+                      </div>
+                    )}
+                  </div>
+                ) : null;
+
               const isMe = msg.sender === 'me';
               const isBatchLoad = !hasInitialScrollRef.current && messages.length > 1;
               const shouldAnimate =
@@ -884,15 +1177,17 @@ export function RoomChatView({
 
               if (msg.type === 'system' || msg.sender === 'system') {
                 return (
-                  <div
-                    key={msg.id}
-                    className={`flex justify-center my-1 ${
-                      shouldAnimate ? 'skynet-msg-system' : ''
-                    }`}
-                  >
-                    <span className="px-3.5 py-1 rounded-full bg-surface-container border border-outline-variant text-[12px] text-on-surface-variant">
-                      {msg.text}
-                    </span>
+                  <div key={msg.id} className="flex flex-col gap-2">
+                    {dividers}
+                    <div
+                      className={`flex justify-center my-1 ${
+                        shouldAnimate ? 'skynet-msg-system' : ''
+                      }`}
+                    >
+                      <span className="px-3.5 py-1 rounded-full bg-surface-container border border-outline-variant text-[12px] text-on-surface-variant">
+                        {msg.text}
+                      </span>
+                    </div>
                   </div>
                 );
               }
@@ -903,13 +1198,14 @@ export function RoomChatView({
               if (msg.type === 'poll' && msg.pollOptions) {
                 const totalVotes = msg.pollOptions.reduce((s, o) => s + o.votes, 0);
                 return (
-                  <div
-                    key={msg.id}
-                    id={`room-msg-${msg.id}`}
-                    className={`flex ${isMe ? 'justify-end' : 'justify-start'} ${
-                      shouldAnimate ? (isMe ? 'skynet-msg-out' : 'skynet-msg-in') : ''
-                    }`}
-                  >
+                  <div key={msg.id} className="flex flex-col gap-2">
+                    {dividers}
+                    <div
+                      id={`room-msg-${msg.id}`}
+                      className={`flex ${isMe ? 'justify-end' : 'justify-start'} ${
+                        shouldAnimate ? (isMe ? 'skynet-msg-out' : 'skynet-msg-in') : ''
+                      }`}
+                    >
                     <div className="w-full max-w-[330px] rounded-[22px] bg-surface-container border border-outline-variant p-4 flex flex-col gap-3">
                       <div className="flex items-center gap-2 text-primary">
                         <BarChart3 className="w-4 h-4 shrink-0" />
@@ -960,13 +1256,15 @@ export function RoomChatView({
                       </span>
                     </div>
                   </div>
+                  </div>
                 );
               }
 
               return (
-                <div
-                  key={msg.id}
-                  id={`room-msg-${msg.id}`}
+                <div key={msg.id} className="flex flex-col gap-2">
+                  {dividers}
+                  <div
+                    id={`room-msg-${msg.id}`}
                   onContextMenu={(e) => {
                     e.preventDefault();
                     setMenuMessage(msg);
@@ -1043,33 +1341,70 @@ export function RoomChatView({
                       )}
 
                       {msg.quote && (
-                        <div className="mb-2 px-3 py-1.5 rounded-[10px] bg-black/20 text-[12px]">
+                        <button
+                          type="button"
+                          onClick={() => scrollToMessage(msg.quote?.messageId)}
+                          className={`w-full text-left mb-2 px-3 py-1.5 rounded-[10px] bg-black/20 text-[12px] border-l-2 hover:opacity-90 transition-opacity cursor-pointer ${
+                            isMe ? 'border-white/60' : 'border-primary'
+                          }`}
+                        >
                           <span className="block font-semibold text-[11px]">
                             {msg.quote.author}
                           </span>
                           <span className="line-clamp-1 opacity-85">
                             {msg.quote.text}
                           </span>
-                        </div>
+                        </button>
                       )}
 
-                      {msg.type === 'image' && msg.mediaUrl ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setPreviewImage({
-                              url: msg.mediaUrl!,
-                              label: msg.mediaLabel || 'Görsel',
-                            })
-                          }
-                          className="block rounded-[14px] overflow-hidden cursor-pointer"
-                        >
-                          <SafeImage
-                            src={msg.mediaUrl}
-                            alt={msg.mediaLabel || 'Görsel'}
-                            className="w-56 sm:w-64 h-48 rounded-[14px] object-cover"
+                      {msg.type === 'image' && msg.mediaUrls && msg.mediaUrls.length > 1 ? (
+                        <div className="flex flex-col gap-1.5">
+                          <MediaAlbumBubble
+                            urls={msg.mediaUrls}
+                            label={msg.mediaLabel}
                           />
-                        </button>
+                          {msg.text && (
+                            <p className="px-2 pb-1 text-[13px] leading-[19px] whitespace-pre-wrap break-words max-w-[260px]">
+                              <RichMessageText
+                                text={msg.text}
+                                query={searchQuery}
+                                isMe={isMe}
+                                enableMentions
+                                myHandle={currentHandle}
+                              />
+                            </p>
+                          )}
+                        </div>
+                      ) : msg.type === 'image' && msg.mediaUrl ? (
+                        <div className="flex flex-col gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewImage({
+                                url: msg.mediaUrl!,
+                                label: msg.mediaLabel || 'Görsel',
+                              })
+                            }
+                            className="block rounded-[14px] overflow-hidden cursor-pointer"
+                          >
+                            <SafeImage
+                              src={msg.mediaUrl}
+                              alt={msg.mediaLabel || 'Görsel'}
+                              className="w-56 sm:w-64 h-48 rounded-[14px] object-cover"
+                            />
+                          </button>
+                          {msg.text && (
+                            <p className="px-2 pb-1 text-[13px] leading-[19px] whitespace-pre-wrap break-words max-w-[250px]">
+                              <RichMessageText
+                                text={msg.text}
+                                query={searchQuery}
+                                isMe={isMe}
+                                enableMentions
+                                myHandle={currentHandle}
+                              />
+                            </p>
+                          )}
+                        </div>
                       ) : msg.type === 'document' ? (
                         <button
                           type="button"
@@ -1248,8 +1583,10 @@ export function RoomChatView({
                       ))}
                   </div>
                 </div>
+                </div>
               );
-            })
+            });
+            })()
           )}
 
           {typingUsers.length > 0 && (
@@ -1280,9 +1617,35 @@ export function RoomChatView({
         </div>
       </div>
 
+      {showScrollDown && (
+        <button
+          type="button"
+          onClick={scrollToBottom}
+          aria-label="En alta in"
+          className="skynet-send-pop absolute bottom-4 right-4 sm:right-8 z-20 inline-flex items-center justify-center min-w-[42px] h-[42px] px-2.5 rounded-full bg-surface-container-high/95 border border-outline-variant hover:border-primary text-white shadow-xl backdrop-blur-md cursor-pointer"
+        >
+          <ChevronDown className="w-5 h-5" />
+          {unreadBelowCount > 0 && (
+            <span className="absolute -top-1.5 -right-1 min-w-[19px] h-[19px] px-1 rounded-full bg-primary text-white text-[10px] font-bold flex items-center justify-center tabular-nums shadow">
+              {unreadBelowCount > 99 ? '99+' : unreadBelowCount}
+            </span>
+          )}
+        </button>
+      )}
+      </div>
+
       {/* Composer */}
       <div className="shrink-0 z-20 bg-surface-elevated border-t border-outline-variant px-3 sm:px-6 lg:px-10 py-3">
         <div className="max-w-3xl mx-auto flex flex-col gap-2">
+          {isMutedInRoom ? (
+            <div className="flex items-center gap-2.5 px-4 py-3 rounded-[20px] bg-surface-container border border-primary/40">
+              <VolumeX className="w-4 h-4 text-primary shrink-0" />
+              <p className="text-[13px] text-white/90">
+                Bu odada yöneticiler tarafından susturuldun. Mesaj gönderemezsin.
+              </p>
+            </div>
+          ) : (
+          <>
           {quote && (
             <div className="skynet-dropdown-in flex items-center justify-between gap-3 px-3.5 py-2 rounded-[14px] bg-surface-container border border-outline-variant">
               <div className="min-w-0">
@@ -1375,6 +1738,7 @@ export function RoomChatView({
             ref={photoInputRef}
             type="file"
             accept="image/*"
+            multiple
             onChange={handlePhotoFile}
             className="hidden"
           />
@@ -1553,10 +1917,11 @@ export function RoomChatView({
                   <button
                     key="send"
                     type="submit"
+                    disabled={slowModeLeft > 0}
                     aria-label="Gönder"
-                    className="skynet-send-pop w-11 h-11 rounded-full bg-primary hover:bg-primary-hover text-white flex items-center justify-center shrink-0 active:scale-95 transition-all cursor-pointer"
+                    className="skynet-send-pop min-w-[44px] h-11 px-2.5 rounded-full bg-primary hover:bg-primary-hover disabled:opacity-60 text-white flex items-center justify-center shrink-0 active:scale-95 transition-all cursor-pointer tabular-nums text-[12px] font-semibold"
                   >
-                    <Send className="w-[18px] h-[18px]" />
+                    {slowModeLeft > 0 ? `${slowModeLeft}s` : <Send className="w-[18px] h-[18px]" />}
                   </button>
                 ) : (
                   <button
@@ -1571,6 +1936,8 @@ export function RoomChatView({
                 )}
               </form>
             </div>
+          )}
+          </>
           )}
         </div>
       </div>
@@ -1596,8 +1963,9 @@ export function RoomChatView({
                   <h2 className="text-[17px] font-semibold text-white">
                     {room.tag}
                   </h2>
-                  <p className="text-[12px] text-on-surface-variant">
-                    {room.activeCount} aktif üye
+                  <p className="text-[12px] text-on-surface-variant tabular-nums">
+                    {displayedMemberCount} üye · {onlineRoomMembers.length} çevrimiçi ·{' '}
+                    {room.privacy === 'private' ? 'Özel' : 'Açık oda'}
                   </p>
                 </div>
               </div>
@@ -1611,9 +1979,49 @@ export function RoomChatView({
               </button>
             </div>
 
-            {room.description && (
-              <p className="text-[13px] text-on-surface-variant">{room.description}</p>
-            )}
+            {/* Info / Members Tabs */}
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-full bg-surface-container border border-outline-variant">
+              <button
+                type="button"
+                onClick={() => setInfoTab('info')}
+                className={`py-2 rounded-full text-[13px] font-medium transition-colors cursor-pointer ${
+                  infoTab === 'info'
+                    ? 'bg-primary text-white'
+                    : 'text-on-surface-variant hover:text-white'
+                }`}
+              >
+                Bilgiler
+              </button>
+              <button
+                type="button"
+                onClick={() => setInfoTab('members')}
+                className={`py-2 rounded-full text-[13px] font-medium transition-colors cursor-pointer tabular-nums ${
+                  infoTab === 'members'
+                    ? 'bg-primary text-white'
+                    : 'text-on-surface-variant hover:text-white'
+                }`}
+              >
+                Üyeler ({displayedMemberCount})
+              </button>
+            </div>
+
+            {infoTab === 'info' && (
+              <>
+                {room.description && (
+                  <p className="text-[13px] text-on-surface-variant">{room.description}</p>
+                )}
+
+                {room.rules && (
+                  <div className="rounded-[18px] bg-surface-container border border-outline-variant p-3.5 flex flex-col gap-1.5">
+                    <div className="flex items-center gap-2 text-[12px] font-semibold text-highlight-yellow">
+                      <ScrollText className="w-3.5 h-3.5 shrink-0" />
+                      <span>Oda Kuralları</span>
+                    </div>
+                    <p className="text-[12px] text-white/90 whitespace-pre-wrap leading-relaxed">
+                      {room.rules}
+                    </p>
+                  </div>
+                )}
 
             {/* Shared Media Shortcut */}
             <button
@@ -1737,6 +2145,9 @@ export function RoomChatView({
                       setDraftDesc(room.description);
                       setDraftIcon(room.icon);
                       setDraftPrivacy(room.privacy);
+                      setDraftRules(room.rules ?? '');
+                      setDraftAnnouncement(room.announcement ?? '');
+                      setDraftSlowMode(room.slowModeSeconds ?? 0);
                       setEditingRoom((v) => !v);
                     }}
                     className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-high border border-outline-variant hover:border-primary text-[11px] text-white cursor-pointer"
@@ -1756,6 +2167,9 @@ export function RoomChatView({
                         tag: cleanedTag.startsWith('#') ? cleanedTag : `#${cleanedTag}`,
                         description: draftDesc.trim(),
                         icon: draftIcon,
+                        rules: draftRules.trim(),
+                        announcement: draftAnnouncement.trim(),
+                        slowModeSeconds: draftSlowMode,
                         ...(resolvedIsOwner ? { privacy: draftPrivacy } : {}),
                       });
                       setEditingRoom(false);
@@ -1778,6 +2192,49 @@ export function RoomChatView({
                       placeholder="Açıklama"
                       className="w-full rounded-[12px] bg-background border border-outline-variant px-3 py-2 text-[13px] text-white focus:outline-none focus:border-primary"
                     />
+                    <input
+                      type="text"
+                      value={draftAnnouncement}
+                      onChange={(e) => setDraftAnnouncement(e.target.value)}
+                      maxLength={300}
+                      placeholder="Sabit duyuru (boş bırakırsan gizlenir)"
+                      className="w-full rounded-[12px] bg-background border border-outline-variant px-3 py-2 text-[13px] text-white focus:outline-none focus:border-highlight-yellow"
+                    />
+                    <textarea
+                      rows={2}
+                      value={draftRules}
+                      onChange={(e) => setDraftRules(e.target.value)}
+                      maxLength={500}
+                      placeholder="Oda kuralları..."
+                      className="w-full rounded-[12px] bg-background border border-outline-variant px-3 py-2 text-[13px] text-white focus:outline-none focus:border-primary resize-none"
+                    />
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-[11px] text-on-surface-variant px-0.5">
+                        Yavaş Mod
+                      </span>
+                      <div className="grid grid-cols-5 gap-1">
+                        {[
+                          { v: 0, l: 'Kapalı' },
+                          { v: 5, l: '5 sn' },
+                          { v: 10, l: '10 sn' },
+                          { v: 30, l: '30 sn' },
+                          { v: 60, l: '60 sn' },
+                        ].map((opt) => (
+                          <button
+                            key={opt.v}
+                            type="button"
+                            onClick={() => setDraftSlowMode(opt.v)}
+                            className={`py-1.5 rounded-full text-[11px] font-medium border cursor-pointer ${
+                              draftSlowMode === opt.v
+                                ? 'bg-primary/20 border-primary text-white'
+                                : 'bg-background border-outline-variant text-on-surface-variant'
+                            }`}
+                          >
+                            {opt.l}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                     <div className="flex flex-wrap gap-1.5">
                       {ROOM_ICON_OPTIONS.map((opt) => (
                         <button
@@ -1825,6 +2282,97 @@ export function RoomChatView({
               </div>
             )}
 
+            {/* Export Chat History */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const base = sanitizeExportFilename(room.tag);
+                  downloadTextFile(`${base}.txt`, formatChatAsTxt(room.tag, unblockedMessages), 'text/plain');
+                  onShowToast('Oda sohbeti TXT olarak indirildi');
+                }}
+                className="flex items-center justify-center gap-2 p-3 rounded-[16px] bg-surface-container border border-outline-variant hover:border-primary/60 text-[12px] font-medium text-white transition-colors cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 text-on-surface-variant shrink-0" />
+                <span>Dışa Aktar (TXT)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const base = sanitizeExportFilename(room.tag);
+                  downloadTextFile(`${base}.json`, formatChatAsJson(room.tag, unblockedMessages), 'application/json');
+                  onShowToast('Oda sohbeti JSON olarak indirildi');
+                }}
+                className="flex items-center justify-center gap-2 p-3 rounded-[16px] bg-surface-container border border-outline-variant hover:border-primary/60 text-[12px] font-medium text-white transition-colors cursor-pointer"
+              >
+                <FileText className="w-3.5 h-3.5 text-on-surface-variant shrink-0" />
+                <span>Dışa Aktar (JSON)</span>
+              </button>
+            </div>
+
+            {/* Moderation History Log (Owners & Moderators) */}
+            {canManageRoom && (
+              <div className="rounded-[18px] bg-surface-container border border-outline-variant overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setModLogsOpen((v) => !v)}
+                  className="w-full flex items-center justify-between p-3.5 text-left hover:bg-surface-container-high/50 transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-2.5 text-[13px] font-medium text-white">
+                    <Shield className="w-4 h-4 text-highlight-yellow shrink-0" />
+                    <span>Yönetim Geçmişi</span>
+                    <span className="text-[11px] text-on-surface-variant tabular-nums">
+                      ({modLogs.length})
+                    </span>
+                  </span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-on-surface-variant transition-transform duration-200 ${
+                      modLogsOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+                {modLogsOpen && (
+                  <div className="skynet-dropdown-in border-t border-outline-variant px-3.5 py-2.5 max-h-56 overflow-y-auto no-scrollbar flex flex-col gap-2">
+                    {modLogs.length === 0 ? (
+                      <p className="text-[12px] text-on-surface-variant py-2 text-center">
+                        Henüz yönetim veya moderasyon kaydı yok.
+                      </p>
+                    ) : (
+                      modLogs.map((log) => (
+                        <div
+                          key={log.id}
+                          className="rounded-[12px] bg-background border border-outline-variant/70 px-3 py-2 flex flex-col gap-0.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[12px] font-semibold text-white truncate">
+                              {log.action}
+                            </span>
+                            {log.createdAtMs ? (
+                              <span className="text-[10px] text-on-surface-variant tabular-nums shrink-0">
+                                {new Date(log.createdAtMs).toLocaleDateString('tr-TR', {
+                                  day: '2-digit',
+                                  month: 'short',
+                                })}{' '}
+                                {new Date(log.createdAtMs).toLocaleTimeString('tr-TR', {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                              </span>
+                            ) : null}
+                          </div>
+                          <p className="text-[11px] text-on-surface-variant">
+                            <span className="text-white/90">{log.actorName}</span>
+                            {log.targetName ? ` → ${log.targetName}` : ''}
+                            {log.details ? ` · ${log.details}` : ''}
+                          </p>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Mute Toggle */}
             <button
               type="button"
@@ -1843,164 +2391,6 @@ export function RoomChatView({
                 {muted ? 'Sessizde' : 'Açık'}
               </span>
             </button>
-
-            {/* Real SkyNet Members */}
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between px-1">
-                <span className="text-[12px] font-medium text-on-surface-variant">
-                  Kayıtlı Üyeler ({cloudUsers.length})
-                </span>
-              </div>
-              {cloudUsers.length === 0 ? (
-                <p className="text-[12px] text-on-surface-variant px-1 py-2">
-                  Henüz başka kayıtlı üye görünmüyor.
-                </p>
-              ) : (
-                <div className="flex flex-col gap-1">
-                  {cloudUsers.map((member) => {
-                    const isMember = room.memberIds?.includes(member.uid) ?? false;
-                    const alreadyInvited = invitedUids.includes(member.uid);
-                    return (
-                      <div
-                        key={member.uid}
-                        className="flex items-center justify-between gap-2 p-2 rounded-[14px] hover:bg-surface-container transition-colors"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setInfoOpen(false);
-                            onNavigate('contact-profile', member.uid);
-                          }}
-                          className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
-                        >
-                          <span className="relative shrink-0">
-                            <SafeImage
-                              src={member.avatar}
-                              alt={member.name}
-                              fallbackLabel={member.name}
-                              className="w-9 h-9 rounded-full object-cover"
-                            />
-                            {member.online && (
-                              <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-status-connected border-2 border-surface-elevated" />
-                            )}
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <p className="text-[13px] font-medium text-white truncate">
-                              {member.name}
-                            </p>
-                            <p className="text-[11px] text-on-surface-variant truncate">
-                              {member.handle}
-                            </p>
-                          </div>
-                        </button>
-                        {isMember ? (
-                          <div className="flex items-center gap-1 shrink-0">
-                            {member.uid === room.ownerId ? (
-                              <span className="px-2 py-1 rounded-full text-[10px] font-semibold bg-highlight-yellow/15 text-highlight-yellow">
-                                Kurucu
-                              </span>
-                            ) : room.moderatorIds?.includes(member.uid) ? (
-                              <span className="px-2 py-1 rounded-full text-[10px] font-semibold bg-primary/15 text-primary">
-                                Mod
-                              </span>
-                            ) : (
-                              <span className="px-2 py-1 rounded-full text-[10px] font-medium bg-status-connected/15 text-status-connected">
-                                Üye
-                              </span>
-                            )}
-                            {resolvedIsOwner &&
-                              onToggleModerator &&
-                              member.uid !== room.ownerId &&
-                              member.uid !== currentUid && (
-                                <button
-                                  type="button"
-                                  onClick={() => onToggleModerator(room.id, member.uid)}
-                                  title={
-                                    room.moderatorIds?.includes(member.uid)
-                                      ? 'Moderatörlüğü kaldır'
-                                      : 'Moderatör yap'
-                                  }
-                                  aria-label={`${member.name} moderatör yetkisi`}
-                                  className={`w-7 h-7 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
-                                    room.moderatorIds?.includes(member.uid)
-                                      ? 'bg-primary/20 border-primary text-primary'
-                                      : 'bg-surface-container-high border-outline-variant text-on-surface-variant hover:text-white'
-                                  }`}
-                                >
-                                  <Shield className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            {resolvedIsOwner &&
-                              onTransferOwnership &&
-                              member.uid !== room.ownerId &&
-                              member.uid !== currentUid && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (transferConfirmUid === member.uid) {
-                                      onTransferOwnership(room.id, member.uid);
-                                      setTransferConfirmUid(null);
-                                    } else {
-                                      setTransferConfirmUid(member.uid);
-                                      onShowToast('Sahipliği devretmek için tekrar dokun');
-                                    }
-                                  }}
-                                  title={
-                                    transferConfirmUid === member.uid
-                                      ? 'Onayla ve sahipliği devret'
-                                      : 'Sahipliği devret'
-                                  }
-                                  aria-label={`${member.name} kişisine sahipliği devret`}
-                                  className={`w-7 h-7 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
-                                    transferConfirmUid === member.uid
-                                      ? 'bg-highlight-yellow text-background border-highlight-yellow'
-                                      : 'bg-surface-container-high border-outline-variant text-on-surface-variant hover:text-highlight-yellow'
-                                  }`}
-                                >
-                                  <Crown className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            {canManageRoom &&
-                              onRemoveMember &&
-                              member.uid !== room.ownerId &&
-                              member.uid !== currentUid &&
-                              (resolvedIsOwner || !room.moderatorIds?.includes(member.uid)) && (
-                                <button
-                                  type="button"
-                                  onClick={() => onRemoveMember(room.id, member.uid)}
-                                  aria-label={`${member.name} üyesini çıkar`}
-                                  title="Üyeyi çıkar"
-                                  className="w-7 h-7 rounded-full bg-primary/15 border border-primary/40 hover:bg-primary hover:text-white text-primary flex items-center justify-center transition-colors cursor-pointer"
-                                >
-                                  <UserMinus className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                          </div>
-                        ) : (
-                          roomInvitesEnabled && onInviteMember && (
-                            <button
-                              type="button"
-                              disabled={alreadyInvited}
-                              onClick={() => {
-                                setInvitedUids((prev) => [...prev, member.uid]);
-                                onInviteMember(room.id, member);
-                              }}
-                              className={`px-3 py-1.5 rounded-full text-[11px] font-medium shrink-0 transition-colors cursor-pointer ${
-                                alreadyInvited
-                                  ? 'bg-status-connected/15 text-status-connected cursor-default'
-                                  : 'bg-surface-container-high border border-outline-variant text-white hover:border-primary hover:text-primary'
-                              }`}
-                            >
-                              {alreadyInvited ? 'Davet Edildi' : 'Davet Et'}
-                            </button>
-                          )
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
 
             <div className="flex flex-col gap-2">
               <button
@@ -2026,6 +2416,354 @@ export function RoomChatView({
                 </button>
               )}
             </div>
+              </>
+            )}
+
+            {infoTab === 'members' && (
+              <div className="flex flex-col gap-3">
+                {/* Member Filter Pills */}
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setMemberFilter('all')}
+                    className={`px-3 py-1.5 rounded-full text-[12px] font-medium border transition-colors cursor-pointer tabular-nums ${
+                      memberFilter === 'all'
+                        ? 'bg-surface-container-high border-primary text-white'
+                        : 'bg-surface-container border-outline-variant text-on-surface-variant hover:text-white'
+                    }`}
+                  >
+                    Tümü ({resolvedRoomMembers.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMemberFilter('online')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-medium border transition-colors cursor-pointer tabular-nums ${
+                      memberFilter === 'online'
+                        ? 'bg-status-connected/15 border-status-connected text-status-connected'
+                        : 'bg-surface-container border-outline-variant text-on-surface-variant hover:text-white'
+                    }`}
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-status-connected" />
+                    <span>Çevrimiçi ({onlineRoomMembers.length})</span>
+                  </button>
+                  {roomInvitesEnabled && (onInviteMember || onBulkInviteMembers) && (
+                    <button
+                      type="button"
+                      onClick={() => setMemberFilter('invite')}
+                      className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-medium border transition-colors cursor-pointer tabular-nums ${
+                        memberFilter === 'invite'
+                          ? 'bg-highlight-yellow/15 border-highlight-yellow text-highlight-yellow'
+                          : 'bg-surface-container border-outline-variant text-on-surface-variant hover:text-white'
+                      }`}
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                      <span>Davet Et ({invitableUsers.length})</span>
+                    </button>
+                  )}
+                </div>
+
+                {memberFilter !== 'invite' ? (
+                  (() => {
+                    const list =
+                      memberFilter === 'online' ? onlineRoomMembers : resolvedRoomMembers;
+                    if (list.length === 0) {
+                      return (
+                        <div className="py-8 text-center flex flex-col items-center gap-2 rounded-[18px] bg-surface-container border border-outline-variant/60">
+                          <Users className="w-6 h-6 text-on-surface-variant" />
+                          <p className="text-[13px] font-medium text-white">
+                            {memberFilter === 'online'
+                              ? 'Şu an çevrimiçi başka üye görünmüyor'
+                              : 'Bu odada henüz üye görünmüyor'}
+                          </p>
+                          {memberFilter === 'online' && resolvedRoomMembers.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setMemberFilter('all')}
+                              className="text-[12px] text-primary hover:underline cursor-pointer"
+                            >
+                              Tüm üyeleri göster
+                            </button>
+                          )}
+                        </div>
+                      );
+                    }
+                    return (
+                      <div className="flex flex-col gap-1">
+                        {list.map((member) => (
+                          <div
+                            key={member.uid}
+                            className="flex items-center justify-between gap-2 p-2 rounded-[14px] hover:bg-surface-container transition-colors"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setInfoOpen(false);
+                                if (member.isSelf) {
+                                  onNavigate('profile');
+                                } else {
+                                  onNavigate('contact-profile', member.uid);
+                                }
+                              }}
+                              className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                            >
+                              <span className="relative shrink-0">
+                                <SafeImage
+                                  src={member.avatar}
+                                  alt={member.name}
+                                  fallbackLabel={member.name}
+                                  className="w-9 h-9 rounded-full object-cover"
+                                />
+                                {member.online && (
+                                  <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-status-connected border-2 border-surface-elevated" />
+                                )}
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <p className="text-[13px] font-medium text-white truncate flex items-center gap-1.5">
+                                  <span className="truncate">{member.name}</span>
+                                  {member.isSelf && (
+                                    <span className="text-[10px] font-normal text-on-surface-variant shrink-0">
+                                      (Sen)
+                                    </span>
+                                  )}
+                                  {room.mutedMemberIds?.includes(member.uid) && (
+                                    <span className="text-[10px] font-medium text-primary shrink-0">
+                                      · Susturuldu
+                                    </span>
+                                  )}
+                                </p>
+                                <p
+                                  className={`text-[11px] truncate ${
+                                    member.online
+                                      ? 'text-status-connected'
+                                      : 'text-on-surface-variant'
+                                  }`}
+                                >
+                                  {member.handle ? `${member.handle} · ` : ''}
+                                  {member.online ? 'Çevrimiçi' : 'Çevrimdışı'}
+                                </p>
+                              </div>
+                            </button>
+                            <div className="flex items-center gap-1 shrink-0">
+                              {member.uid === room.ownerId ? (
+                                <span className="px-2 py-1 rounded-full text-[10px] font-semibold bg-highlight-yellow/15 text-highlight-yellow">
+                                  Kurucu
+                                </span>
+                              ) : room.moderatorIds?.includes(member.uid) ? (
+                                <span className="px-2 py-1 rounded-full text-[10px] font-semibold bg-primary/15 text-primary">
+                                  Mod
+                                </span>
+                              ) : (
+                                <span className="px-2 py-1 rounded-full text-[10px] font-medium bg-surface-container-high text-on-surface-variant">
+                                  Üye
+                                </span>
+                              )}
+                              {resolvedIsOwner &&
+                                onToggleModerator &&
+                                member.uid !== room.ownerId &&
+                                member.uid !== currentUid && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onToggleModerator(room.id, member.uid)}
+                                    title={
+                                      room.moderatorIds?.includes(member.uid)
+                                        ? 'Moderatörlüğü kaldır'
+                                        : 'Moderatör yap'
+                                    }
+                                    aria-label={`${member.name} moderatör yetkisi`}
+                                    className={`w-7 h-7 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
+                                      room.moderatorIds?.includes(member.uid)
+                                        ? 'bg-primary/20 border-primary text-primary'
+                                        : 'bg-surface-container-high border-outline-variant text-on-surface-variant hover:text-white'
+                                    }`}
+                                  >
+                                    <Shield className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              {resolvedIsOwner &&
+                                onTransferOwnership &&
+                                member.uid !== room.ownerId &&
+                                member.uid !== currentUid && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (transferConfirmUid === member.uid) {
+                                        onTransferOwnership(room.id, member.uid);
+                                        setTransferConfirmUid(null);
+                                      } else {
+                                        setTransferConfirmUid(member.uid);
+                                        onShowToast('Sahipliği devretmek için tekrar dokun');
+                                      }
+                                    }}
+                                    title={
+                                      transferConfirmUid === member.uid
+                                        ? 'Onayla ve sahipliği devret'
+                                        : 'Sahipliği devret'
+                                    }
+                                    aria-label={`${member.name} kişisine sahipliği devret`}
+                                    className={`w-7 h-7 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
+                                      transferConfirmUid === member.uid
+                                        ? 'bg-highlight-yellow text-background border-highlight-yellow'
+                                        : 'bg-surface-container-high border-outline-variant text-on-surface-variant hover:text-highlight-yellow'
+                                    }`}
+                                  >
+                                    <Crown className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              {canManageRoom &&
+                                onToggleMuteMember &&
+                                member.uid !== room.ownerId &&
+                                member.uid !== currentUid &&
+                                (resolvedIsOwner || !room.moderatorIds?.includes(member.uid)) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onToggleMuteMember(room.id, member.uid)}
+                                    aria-label={`${member.name} susturma`}
+                                    title={
+                                      room.mutedMemberIds?.includes(member.uid)
+                                        ? 'Sesi aç'
+                                        : 'Odada sustur'
+                                    }
+                                    className={`w-7 h-7 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
+                                      room.mutedMemberIds?.includes(member.uid)
+                                        ? 'bg-highlight-yellow/20 border-highlight-yellow text-highlight-yellow'
+                                        : 'bg-surface-container-high border-outline-variant text-on-surface-variant hover:text-white'
+                                    }`}
+                                  >
+                                    {room.mutedMemberIds?.includes(member.uid) ? (
+                                      <Volume2 className="w-3.5 h-3.5" />
+                                    ) : (
+                                      <VolumeX className="w-3.5 h-3.5" />
+                                    )}
+                                  </button>
+                                )}
+                              {canManageRoom &&
+                                onBanMember &&
+                                member.uid !== room.ownerId &&
+                                member.uid !== currentUid &&
+                                (resolvedIsOwner || !room.moderatorIds?.includes(member.uid)) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onBanMember(room.id, member.uid)}
+                                    aria-label={`${member.name} üyesini yasakla`}
+                                    title="Yasakla (ban)"
+                                    className="w-7 h-7 rounded-full bg-surface-container-high border border-outline-variant hover:border-primary hover:text-primary text-on-surface-variant flex items-center justify-center transition-colors cursor-pointer"
+                                  >
+                                    <Ban className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              {canManageRoom &&
+                                onRemoveMember &&
+                                member.uid !== room.ownerId &&
+                                member.uid !== currentUid &&
+                                (resolvedIsOwner || !room.moderatorIds?.includes(member.uid)) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onRemoveMember(room.id, member.uid)}
+                                    aria-label={`${member.name} üyesini çıkar`}
+                                    title="Üyeyi çıkar"
+                                    className="w-7 h-7 rounded-full bg-primary/15 border border-primary/40 hover:bg-primary hover:text-white text-primary flex items-center justify-center transition-colors cursor-pointer"
+                                  >
+                                    <UserMinus className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                            </div>
+                          </div>
+                        ))}
+                        {canManageRoom && onUnbanMember && bannedUids.length > 0 && (
+                          <div className="mt-3 pt-3 border-t border-outline-variant flex flex-col gap-2">
+                            <p className="text-[11px] font-semibold text-primary px-1">
+                              Yasaklılar ({bannedUids.length})
+                            </p>
+                            {bannedUids.map((bUid) => {
+                              const info = cloudUsers.find((u) => u.uid === bUid);
+                              return (
+                                <div
+                                  key={bUid}
+                                  className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-[12px] bg-surface-container"
+                                >
+                                  <span className="text-[12px] text-white/90 truncate">
+                                    {info ? `${info.name} (${info.handle})` : bUid.slice(0, 10)}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => onUnbanMember(room.id, bUid)}
+                                    className="px-2.5 py-1 rounded-full bg-surface-container-high border border-outline-variant hover:border-status-connected text-[11px] text-white shrink-0 cursor-pointer"
+                                  >
+                                    Yasağı Kaldır
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()
+                ) : invitableUsers.length === 0 ? (
+                  <p className="text-[12px] text-on-surface-variant text-center py-6">
+                    Davet edilebilecek başka kayıtlı kullanıcı görünmüyor.
+                  </p>
+                ) : (
+                  <div className="flex flex-col gap-1">
+                    {invitableUsers.map((person) => {
+                      const alreadyInvited = invitedUids.includes(person.uid);
+                      return (
+                        <div
+                          key={person.uid}
+                          className="flex items-center justify-between gap-2 p-2 rounded-[14px] hover:bg-surface-container transition-colors"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setInfoOpen(false);
+                              onNavigate('contact-profile', person.uid);
+                            }}
+                            className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                          >
+                            <span className="relative shrink-0">
+                              <SafeImage
+                                src={person.avatar}
+                                alt={person.name}
+                                fallbackLabel={person.name}
+                                className="w-9 h-9 rounded-full object-cover"
+                              />
+                              {person.online && (
+                                <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-status-connected border-2 border-surface-elevated" />
+                              )}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <p className="text-[13px] font-medium text-white truncate">
+                                {person.name}
+                              </p>
+                              <p className="text-[11px] text-on-surface-variant truncate">
+                                {person.handle}
+                              </p>
+                            </div>
+                          </button>
+                          {onInviteMember && (
+                            <button
+                              type="button"
+                              disabled={alreadyInvited}
+                              onClick={() => {
+                                setInvitedUids((prev) => [...prev, person.uid]);
+                                onInviteMember(room.id, person);
+                              }}
+                              className={`px-3 py-1.5 rounded-full text-[11px] font-medium shrink-0 transition-colors cursor-pointer ${
+                                alreadyInvited
+                                  ? 'bg-status-connected/15 text-status-connected cursor-default'
+                                  : 'bg-surface-container-high border border-outline-variant text-white hover:border-primary hover:text-primary'
+                              }`}
+                            >
+                              {alreadyInvited ? 'Davet Edildi' : 'Davet Et'}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -2084,6 +2822,7 @@ export function RoomChatView({
           onReact={(emoji) => onToggleEmojiReaction?.(room.id, menuMessage.id, emoji)}
           onReply={() =>
             setQuote({
+              messageId: menuMessage.id,
               author: menuMessage.sender === 'me' ? 'Sen' : menuMessage.authorName || 'Üye',
               text: getMessagePreview(menuMessage),
             })
@@ -2207,6 +2946,22 @@ export function RoomChatView({
             className="skynet-modal-in max-w-full max-h-[80dvh] rounded-[16px] object-contain border border-white/10"
           />
         </div>
+      )}
+
+      {/* Photo Preview & Caption Modal */}
+      {pendingImages.length > 0 && (
+        <ImageCaptionModal
+          images={pendingImages}
+          onRemoveImage={(idx) => {
+            setPendingImages((prev) => prev.filter((_, i) => i !== idx));
+            setPendingImageLabels((prev) => prev.filter((_, i) => i !== idx));
+          }}
+          onCancel={() => {
+            setPendingImages([]);
+            setPendingImageLabels([]);
+          }}
+          onSend={handleSendPendingImages}
+        />
       )}
     </div>
   );

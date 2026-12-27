@@ -7,15 +7,22 @@ import {
   computeDmReadStatus,
   formatDisappearingLabel,
   generateInviteCode,
+  getMessageDateLabel,
   getMyReactionsFromMap,
   isMessageExpired,
   isPeerBlocked,
+  isQuietHoursActive,
   isStoryActive,
   normalizeDesiredHandle,
   splitTextWithLinks,
   toggleUserReaction,
   validateRoomJoinCode,
 } from './chatLogic';
+import {
+  formatChatAsJson,
+  formatChatAsTxt,
+  sanitizeExportFilename,
+} from './exportChat';
 
 test('applyPollVote records vote, switches vote, and toggles off cleanly', () => {
   const initial = [
@@ -180,4 +187,72 @@ test('splitTextWithLinks parses http(s) and www links cleanly and ignores unsafe
     { type: 'text', value: 'javascript:alert(1) test' },
   ]);
 });
+
+test('getMessageDateLabel formats Bugün, Dün, and full Turkish dates', () => {
+  const now = new Date(2026, 11, 27, 15, 0).getTime();
+  assert.equal(getMessageDateLabel(new Date(2026, 11, 27, 9, 30).getTime(), now), 'Bugün');
+  assert.equal(getMessageDateLabel(new Date(2026, 11, 26, 22, 0).getTime(), now), 'Dün');
+  assert.equal(getMessageDateLabel(new Date(2026, 10, 5, 10, 0).getTime(), now), '5 Kasım');
+  assert.equal(getMessageDateLabel(new Date(2025, 0, 12, 10, 0).getTime(), now), '12 Ocak 2025');
+});
+
+test('isQuietHoursActive handles same-day and overnight quiet windows', () => {
+  assert.equal(
+    isQuietHoursActive({ enabled: false, start: '23:00', end: '08:00' }, new Date(2026, 0, 1, 23, 30)),
+    false
+  );
+  assert.equal(
+    isQuietHoursActive({ enabled: true, start: '23:00', end: '08:00' }, new Date(2026, 0, 1, 23, 30)),
+    true
+  );
+  assert.equal(
+    isQuietHoursActive({ enabled: true, start: '23:00', end: '08:00' }, new Date(2026, 0, 1, 7, 59)),
+    true
+  );
+  assert.equal(
+    isQuietHoursActive({ enabled: true, start: '23:00', end: '08:00' }, new Date(2026, 0, 1, 14, 0)),
+    false
+  );
+  assert.equal(
+    isQuietHoursActive({ enabled: true, start: '13:00', end: '15:00' }, new Date(2026, 0, 1, 13, 15)),
+    true
+  );
+});
+
+test('exportChat formats TXT, JSON, and sanitizes filenames cleanly', () => {
+  assert.equal(sanitizeExportFilename('SkyNet #Genel Sohbet!'), 'skynet_genel_sohbet');
+  const sample = [
+    {
+      id: 'm1',
+      sender: 'me' as const,
+      text: 'Merhaba dünya',
+      time: '12:30',
+      type: 'text' as const,
+      createdAtMs: new Date(2026, 11, 27, 12, 30).getTime(),
+    },
+    {
+      id: 'm2',
+      sender: 'other' as const,
+      authorName: 'Deniz',
+      text: 'Harika fotoğraf!',
+      time: '12:31',
+      type: 'image' as const,
+      mediaUrls: ['https://example.com/1.jpg', 'https://example.com/2.jpg'],
+      quote: { messageId: 'm1', author: 'Sen', text: 'Merhaba dünya' },
+      edited: true,
+    },
+  ];
+  const txt = formatChatAsTxt('#Genel', sample, 'Yavuz');
+  assert.match(txt, /SkyNet Sohbet Yedeği: #Genel/);
+  assert.match(txt, /Yavuz: Merhaba dünya/);
+  assert.match(txt, /\[2 Fotoğraf Albümü\] Harika fotoğraf! \(düzenlendi\)/);
+  assert.match(txt, /Yanıt → Sen/);
+
+  const json = JSON.parse(formatChatAsJson('#Genel', sample, 'Yavuz'));
+  assert.equal(json.messageCount, 2);
+  assert.equal(json.messages[0].author, 'Yavuz');
+  assert.equal(json.messages[1].quote.messageId, 'm1');
+});
+
+
 

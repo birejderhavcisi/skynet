@@ -55,6 +55,11 @@ export interface StoryItem {
   reactions?: Record<string, number>;
   reactionUsers?: Record<string, string[]>;
   viewerIds?: string[];
+  audience?: 'all' | 'close_friends';
+  allowedViewerIds?: string[];
+  isHighlight?: boolean;
+  highlightTitle?: string;
+  archived?: boolean;
 }
 
 export interface StoryUser {
@@ -74,6 +79,7 @@ export interface ContactProfile {
   bio: string;
   online: boolean;
   statusText: string;
+  statusNote?: string;
 }
 
 export interface PinnedMessageSummary {
@@ -99,9 +105,24 @@ export interface Room {
   inviteCode?: string;
   memberIds?: string[];
   moderatorIds?: string[];
+  bannedIds?: string[];
+  mutedMemberIds?: string[];
+  rules?: string;
+  announcement?: string;
+  slowModeSeconds?: number;
   pinnedMessage?: PinnedMessageSummary | null;
   category: 'popular' | 'interest';
   privacy: 'public' | 'private';
+}
+
+export interface RoomModLog {
+  id: string;
+  actorId: string;
+  actorName: string;
+  action: string;
+  targetName?: string;
+  details?: string;
+  createdAtMs: number;
 }
 
 export interface ChatThreadSummary {
@@ -119,6 +140,8 @@ export interface ChatThreadSummary {
   readStatus?: 'sent' | 'read';
   avatarZoom?: boolean;
   pinned?: boolean;
+  archived?: boolean;
+  manualUnread?: boolean;
 }
 
 export interface PollOption {
@@ -127,6 +150,7 @@ export interface PollOption {
 }
 
 export interface MessageQuote {
+  messageId?: string;
   author: string;
   text: string;
 }
@@ -142,6 +166,7 @@ export interface ChatMessage {
   time: string;
   type: 'text' | 'image' | 'layered-image' | 'voice' | 'document' | 'location' | 'poll' | 'system';
   mediaUrl?: string;
+  mediaUrls?: string[];
   mediaLabel?: string;
   docName?: string;
   docSize?: string;
@@ -194,6 +219,7 @@ export interface ProfileState {
   bio: string;
   avatar: string;
   status: UserStatusOption;
+  statusNote?: string;
   notificationsEnabled: boolean;
   roomInvitesEnabled: boolean;
   readReceiptsEnabled: boolean;
@@ -201,8 +227,11 @@ export interface ProfileState {
   callSoundEnabled: boolean;
   ringtoneId: RingtoneId;
   blockedUsers: string[];
+  closeFriends: string[];
   mutedChats: string[];
   mutedRooms: string[];
+  archivedChats: string[];
+  manualUnreadChats: string[];
   clearedChats: Record<string, number>;
   sessions: ActiveSession[];
 }

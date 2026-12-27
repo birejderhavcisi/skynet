@@ -26,6 +26,10 @@
           "type": "string",
           "maxLength": 160
         },
+        "statusNote": {
+          "type": "string",
+          "maxLength": 80
+        },
         "avatar": {
           "type": "string",
           "maxLength": 200000
@@ -97,6 +101,10 @@
           "type": "array",
           "description": "Bounded up to 50 blocked user handles."
         },
+        "closeFriends": {
+          "type": "array",
+          "description": "Bounded up to 100 close-friend UIDs for story privacy."
+        },
         "pinnedChats": {
           "type": "array",
           "description": "Bounded up to 50 pinned chat IDs."
@@ -112,6 +120,14 @@
         "mutedRooms": {
           "type": "array",
           "description": "Bounded up to 50 muted room IDs."
+        },
+        "archivedChats": {
+          "type": "array",
+          "description": "Bounded up to 50 archived DM thread IDs."
+        },
+        "manualUnreadChats": {
+          "type": "array",
+          "description": "Bounded up to 50 manually marked-unread DM thread IDs."
         },
         "clearedChats": {
           "type": "object",
@@ -198,6 +214,26 @@
         "moderatorIds": {
           "type": "array",
           "description": "Bounded up to 20 moderator UIDs appointed by the room owner."
+        },
+        "bannedIds": {
+          "type": "array",
+          "description": "Bounded up to 50 banned UIDs denied access to this room."
+        },
+        "mutedMemberIds": {
+          "type": "array",
+          "description": "Bounded up to 50 muted UIDs prevented from posting in this room."
+        },
+        "rules": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "announcement": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "slowModeSeconds": {
+          "type": "integer",
+          "description": "Minimum seconds between consecutive messages for non-managers (0..300)."
         },
         "pinnedMessage": {
           "type": "object",
@@ -298,6 +334,10 @@
           "type": "string",
           "maxLength": 500000
         },
+        "mediaUrls": {
+          "type": "array",
+          "description": "Optional album of up to 4 compressed image data URLs."
+        },
         "mediaLabel": {
           "type": "string",
           "maxLength": 120
@@ -329,6 +369,10 @@
         "audioData": {
           "type": "string",
           "maxLength": 500000
+        },
+        "quoteMessageId": {
+          "type": "string",
+          "maxLength": 128
         },
         "quoteAuthor": {
           "type": "string",
@@ -506,6 +550,10 @@
           "type": "string",
           "maxLength": 500000
         },
+        "mediaUrls": {
+          "type": "array",
+          "description": "Optional album of up to 4 compressed image data URLs."
+        },
         "mediaLabel": {
           "type": "string",
           "maxLength": 120
@@ -537,6 +585,10 @@
         "audioData": {
           "type": "string",
           "maxLength": 500000
+        },
+        "quoteMessageId": {
+          "type": "string",
+          "maxLength": 128
         },
         "quoteAuthor": {
           "type": "string",
@@ -625,6 +677,24 @@
           "maxLength": 80
         },
         "isPublic": {
+          "type": "boolean"
+        },
+        "audience": {
+          "type": "string",
+          "enum": ["all", "close_friends"]
+        },
+        "allowedViewerIds": {
+          "type": "array",
+          "description": "Bounded up to 100 UIDs allowed to view close-friends stories."
+        },
+        "isHighlight": {
+          "type": "boolean"
+        },
+        "highlightTitle": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "archived": {
           "type": "boolean"
         },
         "reactions": {
@@ -837,6 +907,21 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "ownerId", "kind", "text", "createdAt"]
+    },
+    "RoomModLog": {
+      "title": "RoomModLog",
+      "description": "Immutable room moderation audit log entry created by room owner or moderators.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "targetName": { "type": "string", "maxLength": 60 },
+        "details": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorId", "actorName", "action", "createdAt"]
     }
   },
   "firestore": {
@@ -887,6 +972,10 @@
     "/rooms/{roomId}/typing/{typingUid}": {
       "schema": { "$ref": "#/entities/TypingStatus" },
       "description": "Ephemeral typing indicators for participants in a room."
+    },
+    "/rooms/{roomId}/modLogs/{logId}": {
+      "schema": { "$ref": "#/entities/RoomModLog" },
+      "description": "Immutable moderation history for room owners and moderators."
     },
     "/userChats/{userId}/threads/{threadId}": {
       "schema": { "$ref": "#/entities/UserChatSummary" },

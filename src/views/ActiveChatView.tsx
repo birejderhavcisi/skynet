@@ -44,6 +44,8 @@ import { HighlightText } from '../components/HighlightText';
 import { RichMessageText } from '../components/RichMessageText';
 import { DeleteConfirmModal, MessageActionSheet } from '../components/MessageActionSheet';
 import { SharedMediaModal } from '../components/modals/SharedMediaModal';
+import { ImageCaptionModal } from '../components/modals/ImageCaptionModal';
+import { MediaAlbumBubble } from '../components/MediaAlbumBubble';
 import { SafeImage } from '../components/SkyNetLogo';
 import { VoiceMessagePlayer } from '../components/VoiceMessagePlayer';
 import { getDraft, setDraft } from '../utils/preferences';
@@ -51,7 +53,15 @@ import {
   DISAPPEARING_OPTIONS,
   buildLocationMapUrl,
   formatDisappearingLabel,
+  getMessageDateLabel,
+  isSameCalendarDay,
 } from '../utils/chatLogic';
+import {
+  downloadTextFile,
+  formatChatAsJson,
+  formatChatAsTxt,
+  sanitizeExportFilename,
+} from '../utils/exportChat';
 import {
   MAX_DOC_BYTES,
   MAX_DOC_DATA_CHARS,
@@ -92,6 +102,7 @@ interface ActiveChatViewProps {
   onToggleStarMessage?: (msg: ChatMessage, sourceLabel: string) => void;
   chatWallpaperClass?: string;
   onDraftChange?: (key: string, value: string) => void;
+  initialUnreadCount?: number;
 }
 
 function nowTime() {
@@ -137,8 +148,13 @@ export function ActiveChatView({
   onToggleStarMessage,
   chatWallpaperClass = 'chat-wallpaper-night',
   onDraftChange,
+  initialUnreadCount = 0,
 }: ActiveChatViewProps) {
   const draftKey = `dm:${chat.id}`;
+  const capturedUnreadRef = useRef<number>(initialUnreadCount);
+  useEffect(() => {
+    capturedUnreadRef.current = initialUnreadCount;
+  }, [chat.id]);
   const [text, setText] = useState(() => getDraft(draftKey));
   const [quote, setQuote] = useState<MessageQuote | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -157,10 +173,18 @@ export function ActiveChatView({
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [previewImage, setPreviewImage] = useState<{ url: string; label: string } | null>(null);
+  const [pendingImages, setPendingImages] = useState<string[]>([]);
+  const [pendingImageLabels, setPendingImageLabels] = useState<string[]>([]);
+  const [showScrollDown, setShowScrollDown] = useState(false);
+  const [unreadBelowCount, setUnreadBelowCount] = useState(0);
 
   useEffect(() => {
     setText(getDraft(`dm:${chat.id}`));
     setPendingVoice(null);
+    setPendingImages([]);
+    setPendingImageLabels([]);
+    setShowScrollDown(false);
+    setUnreadBelowCount(0);
     setEmojiOpen(false);
   }, [chat.id]);
 
@@ -175,6 +199,7 @@ export function ActiveChatView({
   const longPressTimerRef = useRef<number | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
   const hasInitialScrollRef = useRef(false);
+  const isNearBottomRef = useRef(true);
   const seenMsgIdsRef = useRef<Set<string>>(new Set());
   const animatedMsgIdsRef = useRef<Set<string>>(new Set());
 
@@ -246,22 +271,31 @@ export function ActiveChatView({
       return;
     }
 
+    let newIncomingCount = 0;
     let hasNewMessage = false;
+    let lastIsMe = false;
     messages.forEach((m) => {
       if (!seenMsgIdsRef.current.has(m.id)) {
         seenMsgIdsRef.current.add(m.id);
         hasNewMessage = true;
+        if (m.sender === 'me') lastIsMe = true;
+        else if (m.sender !== 'system') newIncomingCount += 1;
       }
     });
 
     if (el && (hasNewMessage || peerTyping)) {
-      const prefersReduced =
-        typeof window !== 'undefined' &&
-        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      el.scrollTo({
-        top: el.scrollHeight,
-        behavior: prefersReduced ? 'auto' : 'smooth',
-      });
+      if (isNearBottomRef.current || lastIsMe) {
+        const prefersReduced =
+          typeof window !== 'undefined' &&
+          window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        el.scrollTo({
+          top: el.scrollHeight,
+          behavior: prefersReduced ? 'auto' : 'smooth',
+        });
+        setUnreadBelowCount(0);
+      } else if (newIncomingCount > 0) {
+        setUnreadBelowCount((c) => c + newIncomingCount);
+      }
     }
   }, [messages, peerTyping]);
 
@@ -289,16 +323,41 @@ export function ActiveChatView({
     return () => window.removeEventListener('keydown', onKey);
   }, [previewImage]);
 
-  const scrollToMessage = (msgId: string) => {
+  const scrollToMessage = (msgId?: string, notFoundMsg = 'Orijinal mesaj bu görünümde bulunamadı') => {
+    if (!msgId) {
+      onShowToast(notFoundMsg);
+      return;
+    }
     const node = document.getElementById(`msg-${msgId}`);
     if (!node) {
-      onShowToast('Sabitlenen mesaj bu görünümde bulunamadı');
+      onShowToast(notFoundMsg);
       return;
     }
     node.scrollIntoView({ behavior: 'smooth', block: 'center' });
     setHighlightedId(msgId);
     if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
     highlightTimerRef.current = window.setTimeout(() => setHighlightedId(null), 1600);
+  };
+
+  const handleListScroll = () => {
+    const el = listRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distanceFromBottom < 220;
+    isNearBottomRef.current = nearBottom;
+    setShowScrollDown(!nearBottom);
+    if (nearBottom && unreadBelowCount > 0) {
+      setUnreadBelowCount(0);
+    }
+  };
+
+  const scrollToBottom = () => {
+    const el = listRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    isNearBottomRef.current = true;
+    setShowScrollDown(false);
+    setUnreadBelowCount(0);
   };
 
   const submitText = (e?: React.FormEvent) => {
@@ -322,26 +381,60 @@ export function ActiveChatView({
   };
 
   const handlePhotoFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const files = Array.from(e.target.files ?? []);
     e.target.value = '';
-    if (!file) return;
+    if (files.length === 0) return;
+    if (files.length > 4) {
+      onShowToast('Tek mesajda en fazla 4 fotoğraf gönderebilirsin. İlk 4 fotoğraf seçildi.');
+    }
+    const picked = files.slice(0, 4);
     try {
-      const mediaUrl = await compressImageForChat(file);
-      onSendMessage(chat.id, {
-        id: `dm-img-${Date.now()}`,
-        sender: 'me',
-        type: 'image',
-        mediaUrl,
-        mediaLabel: file.name,
-        time: nowTime(),
-      });
+      const targetLimit = picked.length === 1 ? undefined : 200000;
+      const mediaUrls = await Promise.all(
+        picked.map((f) => compressImageForChat(f, targetLimit))
+      );
+      setPendingImages(mediaUrls);
+      setPendingImageLabels(picked.map((f) => f.name));
       setTrayOpen(false);
-      onShowToast('Fotoğraf gönderildi');
     } catch (err) {
       onShowToast(
         err instanceof Error ? err.message : 'Fotoğraf işlenemedi. Farklı bir görsel dene.'
       );
     }
+  };
+
+  const handleSendPendingImages = (caption: string) => {
+    if (pendingImages.length === 0) return;
+    const cleanedCaption = caption.trim();
+    if (pendingImages.length === 1) {
+      onSendMessage(chat.id, {
+        id: `dm-img-${Date.now()}`,
+        sender: 'me',
+        type: 'image',
+        mediaUrl: pendingImages[0],
+        mediaLabel: pendingImageLabels[0] || 'Fotoğraf',
+        text: cleanedCaption || undefined,
+        time: nowTime(),
+        quote: quote ?? undefined,
+      });
+      onShowToast('Fotoğraf gönderildi');
+    } else {
+      onSendMessage(chat.id, {
+        id: `dm-img-${Date.now()}`,
+        sender: 'me',
+        type: 'image',
+        mediaUrl: pendingImages[0],
+        mediaUrls: pendingImages,
+        mediaLabel: `${pendingImages.length} fotoğraf`,
+        text: cleanedCaption || undefined,
+        time: nowTime(),
+        quote: quote ?? undefined,
+      });
+      onShowToast(`${pendingImages.length} fotoğraflık albüm gönderildi`);
+    }
+    setPendingImages([]);
+    setPendingImageLabels([]);
+    setQuote(null);
   };
 
   const handleDocFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -628,6 +721,34 @@ export function ActiveChatView({
                     role="menuitem"
                     onClick={() => {
                       setHeaderMenuOpen(false);
+                      const base = sanitizeExportFilename(chat.name);
+                      downloadTextFile(`${base}.txt`, formatChatAsTxt(chat.name, messages), 'text/plain');
+                      onShowToast('Sohbet TXT olarak indirildi');
+                    }}
+                    className="flex items-center gap-2.5 px-3 py-2.5 rounded-[14px] text-[13px] text-white hover:bg-surface-container-high text-left cursor-pointer"
+                  >
+                    <Download className="w-4 h-4 text-on-surface-variant" />
+                    <span>Dışa Aktar (TXT)</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      const base = sanitizeExportFilename(chat.name);
+                      downloadTextFile(`${base}.json`, formatChatAsJson(chat.name, messages), 'application/json');
+                      onShowToast('Sohbet JSON olarak indirildi');
+                    }}
+                    className="flex items-center gap-2.5 px-3 py-2.5 rounded-[14px] text-[13px] text-white hover:bg-surface-container-high text-left cursor-pointer"
+                  >
+                    <FileText className="w-4 h-4 text-on-surface-variant" />
+                    <span>Dışa Aktar (JSON)</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
                       onNavigate('contact-profile', chat.contactSlug);
                     }}
                     className="flex items-center gap-2.5 px-3 py-2.5 rounded-[14px] text-[13px] text-white hover:bg-surface-container-high text-left cursor-pointer"
@@ -751,8 +872,10 @@ export function ActiveChatView({
       </header>
 
       {/* Scrollable Message Stream */}
+      <div className="relative flex-1 min-h-0 flex flex-col">
       <div
         ref={listRef}
+        onScroll={handleListScroll}
         className={`flex-1 min-h-0 overflow-y-auto overscroll-contain no-scrollbar px-4 sm:px-6 lg:px-10 py-5 flex flex-col gap-3 ${chatWallpaperClass}`}
       >
         <div className="max-w-3xl w-full mx-auto flex flex-col gap-3">
@@ -784,7 +907,43 @@ export function ActiveChatView({
               </p>
             </div>
           ) : (
-            visibleMessages.map((msg) => {
+            (() => {
+              const unreadAnchorIdx =
+                capturedUnreadRef.current > 0 && visibleMessages.length > 0
+                  ? Math.max(0, visibleMessages.length - capturedUnreadRef.current)
+                  : -1;
+              return visibleMessages.map((msg, idx) => {
+                const prevMsg = idx > 0 ? visibleMessages[idx - 1] : null;
+                const showDateDivider =
+                  Boolean(msg.createdAtMs) &&
+                  (!prevMsg?.createdAtMs ||
+                    !isSameCalendarDay(prevMsg.createdAtMs, msg.createdAtMs!));
+                const showUnreadDivider =
+                  idx === unreadAnchorIdx && msg.sender !== 'me';
+                const dateLabel = msg.createdAtMs
+                  ? getMessageDateLabel(msg.createdAtMs)
+                  : '';
+                const dividers = (showDateDivider || showUnreadDivider) ? (
+                  <div className="flex flex-col gap-2.5 my-1">
+                    {showDateDivider && dateLabel && (
+                      <div className="flex justify-center">
+                        <span className="px-3 py-1 rounded-full bg-surface-container/90 border border-outline-variant text-[11px] font-medium text-on-surface-variant">
+                          {dateLabel}
+                        </span>
+                      </div>
+                    )}
+                    {showUnreadDivider && (
+                      <div className="flex items-center gap-3 py-1">
+                        <span className="flex-1 h-px bg-primary/40" />
+                        <span className="text-[11px] font-semibold text-primary shrink-0">
+                          Okunmamış mesajlar
+                        </span>
+                        <span className="flex-1 h-px bg-primary/40" />
+                      </div>
+                    )}
+                  </div>
+                ) : null;
+
               if (msg.type === 'system' || msg.sender === 'system') {
                 const lowerText = (msg.text || '').toLowerCase();
                 const isMissed =
@@ -793,11 +952,12 @@ export function ActiveChatView({
                   lowerText.includes('yanıtsız');
                 const isVideo = lowerText.includes('görüntülü');
                 return (
-                  <div
-                    key={msg.id}
-                    id={`msg-${msg.id}`}
-                    className="flex justify-center py-1"
-                  >
+                  <div key={msg.id} className="flex flex-col gap-2">
+                    {dividers}
+                    <div
+                      id={`msg-${msg.id}`}
+                      className="flex justify-center py-1"
+                    >
                     <div
                       className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border text-[12px] ${
                         isMissed
@@ -820,6 +980,7 @@ export function ActiveChatView({
                       )}
                     </div>
                   </div>
+                  </div>
                 );
               }
 
@@ -837,9 +998,10 @@ export function ActiveChatView({
               }
 
               return (
-                <div
-                  key={msg.id}
-                  id={`msg-${msg.id}`}
+                <div key={msg.id} className="flex flex-col gap-2">
+                  {dividers}
+                  <div
+                    id={`msg-${msg.id}`}
                   onContextMenu={(e) => {
                     e.preventDefault();
                     setMenuMessage(msg);
@@ -907,24 +1069,51 @@ export function ActiveChatView({
                           />
                         </div>
                       </button>
-                    ) : msg.type === 'image' && msg.mediaUrl ? (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setPreviewImage({
-                            url: msg.mediaUrl!,
-                            label: msg.mediaLabel || 'Fotoğraf',
-                          })
-                        }
-                        className="w-56 sm:w-64 rounded-[20px] overflow-hidden border border-outline-variant bg-surface-container hover:border-primary/60 transition-colors cursor-pointer block"
-                      >
-                        <SafeImage
-                          src={msg.mediaUrl}
-                          alt={msg.mediaLabel || 'Fotoğraf'}
-                          fallbackLabel="F"
-                          className="w-full h-52 object-cover"
+                    ) : msg.type === 'image' && msg.mediaUrls && msg.mediaUrls.length > 1 ? (
+                      <div className="flex flex-col gap-1.5">
+                        <MediaAlbumBubble
+                          urls={msg.mediaUrls}
+                          label={msg.mediaLabel}
                         />
-                      </button>
+                        {msg.text && (
+                          <p
+                            className={`px-3.5 py-2 rounded-[16px] text-[13px] leading-[19px] whitespace-pre-wrap break-words border max-w-[260px] ${
+                              isMe
+                                ? 'bg-primary text-white border-primary'
+                                : 'bg-surface-container border-outline-variant text-white'
+                            }`}
+                          >
+                            <RichMessageText text={msg.text} query={searchQuery} isMe={isMe} />
+                          </p>
+                        )}
+                      </div>
+                    ) : msg.type === 'image' && msg.mediaUrl ? (
+                      <div className={`w-56 sm:w-64 rounded-[20px] overflow-hidden border ${
+                        isMe ? 'border-primary/60 bg-primary' : 'border-outline-variant bg-surface-container'
+                      }`}>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPreviewImage({
+                              url: msg.mediaUrl!,
+                              label: msg.mediaLabel || 'Fotoğraf',
+                            })
+                          }
+                          className="w-full block hover:opacity-95 transition-opacity cursor-pointer"
+                        >
+                          <SafeImage
+                            src={msg.mediaUrl}
+                            alt={msg.mediaLabel || 'Fotoğraf'}
+                            fallbackLabel="F"
+                            className="w-full h-52 object-cover"
+                          />
+                        </button>
+                        {msg.text && (
+                          <p className="px-3.5 py-2 text-[13px] leading-[19px] text-white whitespace-pre-wrap break-words">
+                            <RichMessageText text={msg.text} query={searchQuery} isMe={isMe} />
+                          </p>
+                        )}
+                      </div>
                     ) : msg.type === 'document' ? (
                       <button
                         type="button"
@@ -1005,18 +1194,20 @@ export function ActiveChatView({
                           </p>
                         )}
                         {msg.quote && (
-                          <div
-                            className={`mb-2 px-3 py-1.5 rounded-[10px] text-[12px] ${
+                          <button
+                            type="button"
+                            onClick={() => scrollToMessage(msg.quote?.messageId)}
+                            className={`w-full text-left mb-2 px-3 py-1.5 rounded-[10px] text-[12px] transition-opacity hover:opacity-90 cursor-pointer border-l-2 ${
                               isMe
-                                ? 'bg-black/20 text-white/90'
-                                : 'bg-surface-container-high text-on-surface-variant'
+                                ? 'bg-black/20 text-white/90 border-white/60'
+                                : 'bg-surface-container-high text-on-surface-variant border-primary'
                             }`}
                           >
                             <span className="block font-semibold text-[11px]">
                               {msg.quote.author}
                             </span>
                             <span className="line-clamp-1">{msg.quote.text}</span>
-                          </div>
+                          </button>
                         )}
                         {editingId === msg.id ? (
                           <form
@@ -1159,8 +1350,10 @@ export function ActiveChatView({
                     )}
                   </div>
                 </div>
+                </div>
               );
-            })
+            });
+            })()
           )}
 
           {peerTyping && (
@@ -1179,6 +1372,23 @@ export function ActiveChatView({
             </div>
           )}
         </div>
+      </div>
+
+      {showScrollDown && (
+        <button
+          type="button"
+          onClick={scrollToBottom}
+          aria-label="En alta in"
+          className="skynet-send-pop absolute bottom-4 right-4 sm:right-8 z-20 inline-flex items-center justify-center min-w-[42px] h-[42px] px-2.5 rounded-full bg-surface-container-high/95 border border-outline-variant hover:border-primary text-white shadow-xl backdrop-blur-md cursor-pointer"
+        >
+          <ChevronDown className="w-5 h-5" />
+          {unreadBelowCount > 0 && (
+            <span className="absolute -top-1.5 -right-1 min-w-[19px] h-[19px] px-1 rounded-full bg-primary text-white text-[10px] font-bold flex items-center justify-center tabular-nums shadow">
+              {unreadBelowCount > 99 ? '99+' : unreadBelowCount}
+            </span>
+          )}
+        </button>
+      )}
       </div>
 
       {/* Bottom Composer */}
@@ -1264,6 +1474,7 @@ export function ActiveChatView({
             ref={photoInputRef}
             type="file"
             accept="image/*"
+            multiple
             onChange={handlePhotoFile}
             className="hidden"
           />
@@ -1453,6 +1664,7 @@ export function ActiveChatView({
           onReact={(emoji) => onToggleEmojiReaction?.(chat.id, menuMessage.id, emoji)}
           onReply={() =>
             setQuote({
+              messageId: menuMessage.id,
               author: menuMessage.sender === 'me' ? 'Sen' : chat.name,
               text: getMessagePreview(menuMessage),
             })
@@ -1654,6 +1866,22 @@ export function ActiveChatView({
             className="skynet-modal-in max-w-full max-h-[80dvh] rounded-[16px] object-contain border border-white/10"
           />
         </div>
+      )}
+
+      {/* Photo Preview & Caption Modal */}
+      {pendingImages.length > 0 && (
+        <ImageCaptionModal
+          images={pendingImages}
+          onRemoveImage={(idx) => {
+            setPendingImages((prev) => prev.filter((_, i) => i !== idx));
+            setPendingImageLabels((prev) => prev.filter((_, i) => i !== idx));
+          }}
+          onCancel={() => {
+            setPendingImages([]);
+            setPendingImageLabels([]);
+          }}
+          onSend={handleSendPendingImages}
+        />
       )}
     </div>
   );
