@@ -101,6 +101,7 @@ export interface Room {
   lastActivity: string;
   lastSenderId?: string;
   lastMessageAtMs?: number;
+  updatedAtMs?: number;
   ownerId?: string;
   inviteCode?: string;
   memberIds?: string[];

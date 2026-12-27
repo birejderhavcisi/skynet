@@ -23,6 +23,11 @@ import {
   formatChatAsTxt,
   sanitizeExportFilename,
 } from './exportChat';
+import {
+  getFirstUnseenStoryIndex,
+  hasUnseenStoryItems,
+  isStoryItemSeen,
+} from './chatLogic';
 
 test('applyPollVote records vote, switches vote, and toggles off cleanly', () => {
   const initial = [
@@ -253,6 +258,23 @@ test('exportChat formats TXT, JSON, and sanitizes filenames cleanly', () => {
   assert.equal(json.messages[0].author, 'Yavuz');
   assert.equal(json.messages[1].quote.messageId, 'm1');
 });
+
+test('story ring helpers track seen state per item and ignore legacy user-level keys', () => {
+  const items = [
+    { id: 'st-1', viewerIds: ['u-me'] },
+    { id: 'st-2', viewerIds: [] },
+  ];
+  // Legacy user-level key `story-friend` must NOT suppress the unseen ring for `st-2`
+  assert.equal(isStoryItemSeen(items[0], ['story-friend'], 'u-me'), true);
+  assert.equal(isStoryItemSeen(items[1], ['story-friend'], 'u-me'), false);
+  assert.equal(hasUnseenStoryItems(items, ['story-friend'], 'u-me'), true);
+  assert.equal(getFirstUnseenStoryIndex(items, ['story-friend'], 'u-me'), 1);
+
+  // Once `st-2` is also seen locally, the ring turns seen and index resets to 0
+  assert.equal(hasUnseenStoryItems(items, ['st-2'], 'u-me'), false);
+  assert.equal(getFirstUnseenStoryIndex(items, ['st-2'], 'u-me'), 0);
+});
+
 
 
 

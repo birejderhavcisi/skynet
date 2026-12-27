@@ -71,12 +71,6 @@ import {
   isPeerBlocked,
   isSameCalendarDay,
 } from '../utils/chatLogic';
-import {
-  downloadTextFile,
-  formatChatAsJson,
-  formatChatAsTxt,
-  sanitizeExportFilename,
-} from '../utils/exportChat';
 import { getDraft, setDraft } from '../utils/preferences';
 import {
   MAX_DOC_BYTES,
@@ -308,12 +302,52 @@ export function RoomChatView({
   }, [room.announcement]);
 
   useEffect(() => {
+    if (editingRoom) return;
+    setDraftTag(room.tag);
+    setDraftDesc(room.description);
+    setDraftIcon(room.icon);
+    setDraftPrivacy(room.privacy);
+    setDraftRules(room.rules ?? '');
+    setDraftAnnouncement(room.announcement ?? '');
+    setDraftSlowMode(room.slowModeSeconds ?? 0);
+  }, [
+    editingRoom,
+    room.tag,
+    room.description,
+    room.icon,
+    room.privacy,
+    room.rules,
+    room.announcement,
+    room.slowModeSeconds,
+  ]);
+
+  useEffect(() => {
+    const activeSlow = room.slowModeSeconds ?? 0;
+    setSlowModeLeft((prev) => (activeSlow <= 0 ? 0 : Math.min(prev, activeSlow)));
+  }, [room.slowModeSeconds]);
+
+  useEffect(() => {
     if (slowModeLeft <= 0) return;
     const t = window.setTimeout(() => {
       setSlowModeLeft((s) => Math.max(0, s - 1));
     }, 1000);
     return () => window.clearTimeout(t);
   }, [slowModeLeft]);
+
+  const handleMentionClick = (rawHandle: string) => {
+    const normalized = rawHandle.trim().toLowerCase();
+    if (!normalized) return;
+    if (currentHandle && currentHandle.trim().toLowerCase() === normalized) {
+      onNavigate('profile');
+      return;
+    }
+    const target = cloudUsers.find((u) => u.handle.trim().toLowerCase() === normalized);
+    if (target) {
+      onNavigate('contact-profile', target.uid);
+    } else {
+      onShowToast('Kullanıcı profili bulunamadı.');
+    }
+  };
 
   const mentionMatch = text.match(/(?:^|\s)@([a-zA-Z0-9_.-]{0,20})$/);
   const mentionCandidates = mentionMatch
@@ -1371,6 +1405,7 @@ export function RoomChatView({
                                 isMe={isMe}
                                 enableMentions
                                 myHandle={currentHandle}
+                                onMentionClick={handleMentionClick}
                               />
                             </p>
                           )}
@@ -1401,6 +1436,7 @@ export function RoomChatView({
                                 isMe={isMe}
                                 enableMentions
                                 myHandle={currentHandle}
+                                onMentionClick={handleMentionClick}
                               />
                             </p>
                           )}
@@ -1507,6 +1543,7 @@ export function RoomChatView({
                             isMe={isMe}
                             enableMentions
                             myHandle={currentHandle}
+                            onMentionClick={handleMentionClick}
                           />
                         </p>
                       )}
@@ -2281,34 +2318,6 @@ export function RoomChatView({
                 )}
               </div>
             )}
-
-            {/* Export Chat History */}
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  const base = sanitizeExportFilename(room.tag);
-                  downloadTextFile(`${base}.txt`, formatChatAsTxt(room.tag, unblockedMessages), 'text/plain');
-                  onShowToast('Oda sohbeti TXT olarak indirildi');
-                }}
-                className="flex items-center justify-center gap-2 p-3 rounded-[16px] bg-surface-container border border-outline-variant hover:border-primary/60 text-[12px] font-medium text-white transition-colors cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5 text-on-surface-variant shrink-0" />
-                <span>Dışa Aktar (TXT)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const base = sanitizeExportFilename(room.tag);
-                  downloadTextFile(`${base}.json`, formatChatAsJson(room.tag, unblockedMessages), 'application/json');
-                  onShowToast('Oda sohbeti JSON olarak indirildi');
-                }}
-                className="flex items-center justify-center gap-2 p-3 rounded-[16px] bg-surface-container border border-outline-variant hover:border-primary/60 text-[12px] font-medium text-white transition-colors cursor-pointer"
-              >
-                <FileText className="w-3.5 h-3.5 text-on-surface-variant shrink-0" />
-                <span>Dışa Aktar (JSON)</span>
-              </button>
-            </div>
 
             {/* Moderation History Log (Owners & Moderators) */}
             {canManageRoom && (

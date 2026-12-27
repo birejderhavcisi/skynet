@@ -6,8 +6,10 @@ import {
   ChevronDown,
   ChevronUp,
   Cloud,
+  Download,
   ExternalLink,
   Eye,
+  FileText,
   History,
   ImagePlus,
   KeyRound,
@@ -93,6 +95,11 @@ interface ProfileViewProps {
   archivedStories?: StoryItem[];
   onOpenArchivedStory?: (item: StoryItem) => void;
   onToggleStoryHighlight?: (storyId: string, isHighlight: boolean, title?: string) => void;
+  exportChats?: { id: string; label: string }[];
+  exportRooms?: { id: string; label: string }[];
+  onExportChat?: (chatId: string, format: 'txt' | 'json') => Promise<void> | void;
+  onExportRoom?: (roomId: string, format: 'txt' | 'json') => Promise<void> | void;
+  onExportAllData?: (format: 'txt' | 'json') => Promise<void> | void;
 }
 
 const STATUS_OPTIONS: { value: UserStatusOption; dot: string }[] = [
@@ -143,6 +150,11 @@ export function ProfileView({
   archivedStories = [],
   onOpenArchivedStory,
   onToggleStoryHighlight,
+  exportChats = [],
+  exportRooms = [],
+  onExportChat,
+  onExportRoom,
+  onExportAllData,
 }: ProfileViewProps) {
   const [editOpen, setEditOpen] = useState(false);
   const [signOutOpen, setSignOutOpen] = useState(false);
@@ -156,6 +168,8 @@ export function ProfileView({
   const [mutedOpen, setMutedOpen] = useState(false);
   const [closeFriendsOpen, setCloseFriendsOpen] = useState(false);
   const [pinOpen, setPinOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportBusyKey, setExportBusyKey] = useState<string | null>(null);
   const [pinInput, setPinInput] = useState('');
   const [pinConfirm, setPinConfirm] = useState('');
   const [pinBusy, setPinBusy] = useState(false);
@@ -1206,6 +1220,174 @@ export function ProfileView({
                           {pinBusy ? 'Kaydediliyor...' : 'PIN Kilidini Etkinleştir'}
                         </button>
                       </form>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Data Export Dropdown */}
+            {(onExportChat || onExportRoom || onExportAllData) && (
+              <div className="rounded-[24px] bg-surface-container border border-outline-variant overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setExportOpen((v) => !v)}
+                  className="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-surface-container-high/50 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Download className="w-[18px] h-[18px] text-primary shrink-0" />
+                    <div>
+                      <p className="text-[14px] font-medium text-white">
+                        Veri Dışa Aktarma
+                      </p>
+                      <p className="text-[12px] text-on-surface-variant tabular-nums">
+                        {exportChats.length} sohbet · {exportRooms.length} oda yedeği
+                      </p>
+                    </div>
+                  </div>
+                  {exportOpen ? (
+                    <ChevronUp className="w-5 h-5 text-on-surface-variant" />
+                  ) : (
+                    <ChevronDown className="w-5 h-5 text-on-surface-variant" />
+                  )}
+                </button>
+                {exportOpen && (
+                  <div className="px-5 pb-5 pt-3 border-t border-outline-variant flex flex-col gap-3 skynet-dropdown-in">
+                    <p className="text-[12px] text-on-surface-variant leading-relaxed">
+                      Sohbet ve oda geçmişini TXT veya JSON formatında cihazına indir.
+                    </p>
+
+                    {onExportAllData && (exportChats.length > 0 || exportRooms.length > 0) && (
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          disabled={exportBusyKey !== null}
+                          onClick={() => {
+                            setExportBusyKey('all-txt');
+                            void Promise.resolve(onExportAllData('txt')).finally(() =>
+                              setExportBusyKey(null)
+                            );
+                          }}
+                          className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-full bg-primary hover:bg-primary-hover disabled:opacity-60 text-white text-[12px] font-semibold cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5 shrink-0" />
+                          <span>{exportBusyKey === 'all-txt' ? 'Hazırlanıyor...' : 'Tümünü İndir (TXT)'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={exportBusyKey !== null}
+                          onClick={() => {
+                            setExportBusyKey('all-json');
+                            void Promise.resolve(onExportAllData('json')).finally(() =>
+                              setExportBusyKey(null)
+                            );
+                          }}
+                          className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-full bg-surface-container-high border border-outline-variant hover:border-primary disabled:opacity-60 text-white text-[12px] font-semibold cursor-pointer"
+                        >
+                          <FileText className="w-3.5 h-3.5 text-primary shrink-0" />
+                          <span>{exportBusyKey === 'all-json' ? 'Hazırlanıyor...' : 'Tümünü İndir (JSON)'}</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {exportChats.length === 0 && exportRooms.length === 0 ? (
+                      <p className="text-[13px] text-on-surface-variant py-1">
+                        Dışa aktarılacak sohbet veya oda bulunamadı.
+                      </p>
+                    ) : (
+                      <div className="flex flex-col gap-2 max-h-64 overflow-y-auto no-scrollbar pt-1">
+                        {exportChats.length > 0 && onExportChat && (
+                          <>
+                            <p className="text-[11px] font-medium text-on-surface-variant pt-1">
+                              Sohbetler ({exportChats.length})
+                            </p>
+                            {exportChats.map((chat) => (
+                              <div
+                                key={`exp-dm-${chat.id}`}
+                                className="flex items-center justify-between gap-2 py-1.5"
+                              >
+                                <span className="text-[13px] text-white truncate min-w-0 flex-1">
+                                  {chat.label}
+                                </span>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    disabled={exportBusyKey !== null}
+                                    onClick={() => {
+                                      setExportBusyKey(`dm-${chat.id}-txt`);
+                                      void Promise.resolve(onExportChat(chat.id, 'txt')).finally(() =>
+                                        setExportBusyKey(null)
+                                      );
+                                    }}
+                                    className="px-2.5 py-1 rounded-full bg-background border border-outline-variant hover:border-primary disabled:opacity-60 text-[11px] font-medium text-white cursor-pointer"
+                                  >
+                                    {exportBusyKey === `dm-${chat.id}-txt` ? '...' : 'TXT'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={exportBusyKey !== null}
+                                    onClick={() => {
+                                      setExportBusyKey(`dm-${chat.id}-json`);
+                                      void Promise.resolve(onExportChat(chat.id, 'json')).finally(() =>
+                                        setExportBusyKey(null)
+                                      );
+                                    }}
+                                    className="px-2.5 py-1 rounded-full bg-background border border-outline-variant hover:border-primary disabled:opacity-60 text-[11px] font-medium text-white cursor-pointer"
+                                  >
+                                    {exportBusyKey === `dm-${chat.id}-json` ? '...' : 'JSON'}
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </>
+                        )}
+
+                        {exportRooms.length > 0 && onExportRoom && (
+                          <>
+                            <p className="text-[11px] font-medium text-on-surface-variant pt-2 border-t border-outline-variant/60">
+                              Odalar ({exportRooms.length})
+                            </p>
+                            {exportRooms.map((room) => (
+                              <div
+                                key={`exp-rm-${room.id}`}
+                                className="flex items-center justify-between gap-2 py-1.5"
+                              >
+                                <span className="text-[13px] text-white truncate min-w-0 flex-1">
+                                  {room.label}
+                                </span>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    disabled={exportBusyKey !== null}
+                                    onClick={() => {
+                                      setExportBusyKey(`rm-${room.id}-txt`);
+                                      void Promise.resolve(onExportRoom(room.id, 'txt')).finally(() =>
+                                        setExportBusyKey(null)
+                                      );
+                                    }}
+                                    className="px-2.5 py-1 rounded-full bg-background border border-outline-variant hover:border-primary disabled:opacity-60 text-[11px] font-medium text-white cursor-pointer"
+                                  >
+                                    {exportBusyKey === `rm-${room.id}-txt` ? '...' : 'TXT'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={exportBusyKey !== null}
+                                    onClick={() => {
+                                      setExportBusyKey(`rm-${room.id}-json`);
+                                      void Promise.resolve(onExportRoom(room.id, 'json')).finally(() =>
+                                        setExportBusyKey(null)
+                                      );
+                                    }}
+                                    className="px-2.5 py-1 rounded-full bg-background border border-outline-variant hover:border-primary disabled:opacity-60 text-[11px] font-medium text-white cursor-pointer"
+                                  >
+                                    {exportBusyKey === `rm-${room.id}-json` ? '...' : 'JSON'}
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}

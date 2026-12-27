@@ -17,7 +17,7 @@ interface StoryViewerModalProps {
   currentUid?: string | null;
   viewerDirectory?: StoryViewerDirectoryEntry[];
   onClose: () => void;
-  onMarkSeen: (userId: string) => void;
+  onMarkSeen: (storyItemId: string) => void;
   onStoryView?: (storyId: string) => void;
   onOpenProfile: (slug: string, isSelf?: boolean) => void;
   onReplyStory?: (user: StoryUser, item: StoryItem, text: string) => void;
@@ -96,7 +96,6 @@ export function StoryViewerModal({
     Math.max(0, (currentUser?.items.length ?? 1) - 1)
   );
   const currentItem = currentUser?.items[safeItemIdx];
-  const currentUserId = currentUser?.id ?? '';
   const currentUserIsSelf = Boolean(currentUser?.isSelf);
   const currentItemId = currentItem?.id ?? '';
 
@@ -125,9 +124,9 @@ export function StoryViewerModal({
   }, []);
 
   useEffect(() => {
-    if (currentUserId) {
-      onMarkSeenRef.current(currentUserId);
-      if (!currentUserIsSelf && currentItemId && onStoryViewRef.current) {
+    if (currentItemId) {
+      onMarkSeenRef.current(currentItemId);
+      if (!currentUserIsSelf && onStoryViewRef.current) {
         onStoryViewRef.current(currentItemId);
       }
     }
@@ -136,7 +135,7 @@ export function StoryViewerModal({
     setBarWidth(0);
     setDeleteConfirmOpen(false);
     setViewersOpen(false);
-  }, [safeUserIdx, safeItemIdx, currentUserId, currentUserIsSelf, currentItemId]);
+  }, [safeUserIdx, safeItemIdx, currentUserIsSelf, currentItemId]);
 
   const handleNext = () => {
     if (!currentUser) return;

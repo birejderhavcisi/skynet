@@ -68,7 +68,9 @@ import {
   editRoomMessageDoc,
   ensureDmThread,
   ensureUserDocs,
+  fetchDmMessagesOnce,
   fetchRoomById,
+  fetchRoomMessagesOnce,
   formatLastSeenLabel,
   getDmThreadId,
   hideDmMessageForMeDoc,
@@ -148,12 +150,22 @@ import {
 import {
   applyPollVote,
   computeDmReadStatus,
+  hasUnseenStoryItems,
   isPeerBlocked,
   isQuietHoursActive,
   isStoryActive,
   toggleUserReaction,
   validateRoomJoinCode,
 } from './utils/chatLogic';
+import {
+  downloadTextFile,
+  formatBulkBackupAsJson,
+  formatBulkBackupAsTxt,
+  formatChatAsJson,
+  formatChatAsTxt,
+  sanitizeExportFilename,
+  type BulkExportEntry,
+} from './utils/exportChat';
 import { detectDeviceSession, formatSessionRelativeTime } from './utils/device';
 import {
   getNotificationPermission,
@@ -241,6 +253,7 @@ export default function App() {
   const [seenStoryIds, setSeenStoryIds] = useState<string[]>([]);
   const [remoteRooms, setRemoteRooms] = useState<Room[]>([]);
   const [privateRooms, setPrivateRooms] = useState<Room[]>([]);
+  const [liveActiveRoom, setLiveActiveRoom] = useState<Room | null>(null);
   const [dmThreads, setDmThreads] = useState<DmThreadRecord[]>([]);
   const [dmMessages, setDmMessages] = useState<Record<string, ChatMessage[]>>({});
   const [roomMessages, setRoomMessages] = useState<Record<string, ChatMessage[]>>({});
@@ -439,6 +452,7 @@ export default function App() {
       setSeenStoryIds([]);
       setRemoteRooms([]);
       setPrivateRooms([]);
+      setLiveActiveRoom(null);
       setDmThreads([]);
       setDmMessages({});
       setRoomMessages({});
@@ -1085,45 +1099,88 @@ export default function App() {
     };
   }, [authReady, uid]);
 
-  // Live room messages, typing & deletion watcher (evicts all members immediately if owner deletes room)
+  const upsertRoomInLists = useCallback((updatedRoom: Room) => {
+    const isPrivate = updatedRoom.privacy === 'private';
+    const targetSetter = isPrivate ? setPrivateRooms : setRemoteRooms;
+    const otherSetter = isPrivate ? setRemoteRooms : setPrivateRooms;
+    otherSetter((prev) =>
+      prev.some((r) => r.id === updatedRoom.id)
+        ? prev.filter((r) => r.id !== updatedRoom.id)
+        : prev
+    );
+    targetSetter((prev) =>
+      prev.some((r) => r.id === updatedRoom.id)
+        ? prev.map((r) => (r.id === updatedRoom.id ? { ...r, ...updatedRoom } : r))
+        : [updatedRoom, ...prev]
+    );
+  }, []);
+
+  // Live room document & typing watcher (independent from message pagination so settings updates never drop)
   useEffect(() => {
     if (!authReady || !uid || route !== 'room-thread' || !activeRoomId) {
+      setLiveActiveRoom(null);
       setActiveRoomTyping([]);
       return;
     }
+    const evictFromRoom = (reason: 'deleted' | 'revoked' | 'banned') => {
+      setRemoteRooms((prev) => prev.filter((r) => r.id !== activeRoomId));
+      setPrivateRooms((prev) => prev.filter((r) => r.id !== activeRoomId));
+      setLiveActiveRoom((prev) => (prev?.id === activeRoomId ? null : prev));
+      setRoomMessages((prev) => {
+        if (!(activeRoomId in prev)) return prev;
+        const next = { ...prev };
+        delete next[activeRoomId];
+        return next;
+      });
+      setUnreadByRoom((prev) => {
+        if (!(activeRoomId in prev)) return prev;
+        const next = { ...prev };
+        delete next[activeRoomId];
+        return next;
+      });
+      setActiveRoomTyping([]);
+      if (routeRef.current === 'room-thread' && activeRoomIdRef.current === activeRoomId) {
+        setRoute('rooms');
+        showToast(
+          reason === 'banned'
+            ? 'Bu odadan yasaklandın.'
+            : reason === 'revoked'
+              ? 'Bu odaya erişim iznin kaldırıldı.'
+              : 'Bu oda yönetici tarafından kapatıldı.'
+        );
+      }
+    };
     const unsubRoom = subscribeRoomDoc(
       activeRoomId,
       uid,
       (updatedRoom) => {
-        const setter = updatedRoom.privacy === 'private' ? setPrivateRooms : setRemoteRooms;
-        setter((prev) =>
-          prev.some((r) => r.id === updatedRoom.id)
-            ? prev.map((r) => (r.id === updatedRoom.id ? { ...r, ...updatedRoom } : r))
-            : [updatedRoom, ...prev]
-        );
-      },
-      () => {
-        setRemoteRooms((prev) => prev.filter((r) => r.id !== activeRoomId));
-        setPrivateRooms((prev) => prev.filter((r) => r.id !== activeRoomId));
-        setRoomMessages((prev) => {
-          if (!(activeRoomId in prev)) return prev;
-          const next = { ...prev };
-          delete next[activeRoomId];
-          return next;
-        });
-        setUnreadByRoom((prev) => {
-          if (!(activeRoomId in prev)) return prev;
-          const next = { ...prev };
-          delete next[activeRoomId];
-          return next;
-        });
-        setActiveRoomTyping([]);
-        if (routeRef.current === 'room-thread' && activeRoomIdRef.current === activeRoomId) {
-          setRoute('rooms');
-          showToast('Bu oda yönetici tarafından kapatıldı.');
+        if (updatedRoom.bannedIds?.includes(uid) && updatedRoom.ownerId !== uid) {
+          evictFromRoom('banned');
+          return;
         }
+        setLiveActiveRoom(updatedRoom);
+        upsertRoomInLists(updatedRoom);
+      },
+      (reason) => {
+        evictFromRoom(reason);
       }
     );
+    const unsubTyping = subscribeRoomTyping(activeRoomId, uid, (entries) => {
+      setActiveRoomTyping(entries);
+    });
+    return () => {
+      unsubRoom();
+      unsubTyping();
+      setLiveActiveRoom((prev) => (prev?.id === activeRoomId ? null : prev));
+      setActiveRoomTyping([]);
+    };
+  }, [authReady, uid, route, activeRoomId, upsertRoomInLists, showToast]);
+
+  // Live room messages watcher (paginates cleanly without tearing down room settings listener)
+  useEffect(() => {
+    if (!authReady || !uid || route !== 'room-thread' || !activeRoomId) {
+      return;
+    }
     const unsubMessages = subscribeRoomMessages(
       activeRoomId,
       uid,
@@ -1132,16 +1189,10 @@ export default function App() {
       },
       roomMessageLimit
     );
-    const unsubTyping = subscribeRoomTyping(activeRoomId, uid, (entries) => {
-      setActiveRoomTyping(entries);
-    });
     return () => {
-      unsubRoom();
       unsubMessages();
-      unsubTyping();
-      setActiveRoomTyping([]);
     };
-  }, [authReady, uid, route, activeRoomId, roomMessageLimit, showToast]);
+  }, [authReady, uid, route, activeRoomId, roomMessageLimit]);
 
   // Live DM messages & typing (also subscribes on contact-profile so shared media/docs stay populated)
   useEffect(() => {
@@ -1289,14 +1340,27 @@ export default function App() {
 
   const rooms = useMemo<Room[]>(() => {
     const merged = new Map<string, Room>();
-    remoteRooms.forEach((r) => merged.set(r.id, r));
-    privateRooms.forEach((r) => merged.set(r.id, r));
+    const pickNewer = (candidate: Room) => {
+      const existing = merged.get(candidate.id);
+      if (!existing) {
+        merged.set(candidate.id, candidate);
+        return;
+      }
+      const existingStamp = Math.max(existing.updatedAtMs ?? 0, existing.lastMessageAtMs ?? 0);
+      const candidateStamp = Math.max(candidate.updatedAtMs ?? 0, candidate.lastMessageAtMs ?? 0);
+      if (candidateStamp >= existingStamp) {
+        merged.set(candidate.id, candidate);
+      }
+    };
+    remoteRooms.forEach(pickNewer);
+    privateRooms.forEach(pickNewer);
+    if (liveActiveRoom) pickNewer(liveActiveRoom);
     return Array.from(merged.values()).map((r) => ({
       ...r,
       pinned: pinnedRoomIds.includes(r.id),
       unreadCount: unreadByRoom[r.id] ?? 0,
     }));
-  }, [remoteRooms, privateRooms, pinnedRoomIds, unreadByRoom]);
+  }, [remoteRooms, privateRooms, liveActiveRoom, pinnedRoomIds, unreadByRoom]);
 
   const displayChats = useMemo<ChatThreadSummary[]>(
     () =>
@@ -1610,7 +1674,7 @@ export default function App() {
         if (roomId && uid) {
           void fetchRoomById(roomId, uid).then((fetched) => {
             if (fetched && fetched.privacy === 'public') {
-              setRemoteRooms((prev) => [fetched, ...prev.filter((r) => r.id !== fetched.id)]);
+              upsertRoomInLists(fetched);
               navigate(fetched.joined ? 'room-thread' : 'join-room', fetched.id);
             } else {
               navigate('rooms');
@@ -1629,10 +1693,11 @@ export default function App() {
   );
 
   const handleMarkStorySeen = useCallback(
-    (userId: string) => {
+    (storyItemId: string) => {
+      if (!storyItemId) return;
       setSeenStoryIds((prev) => {
-        if (prev.includes(userId)) return prev;
-        const next = [...prev, userId];
+        if (prev.includes(storyItemId)) return prev;
+        const next = [...prev.filter((id) => !id.startsWith('story-')), storyItemId];
         if (uid) {
           try {
             window.localStorage.setItem(`skynet_seen_stories_${uid}`, JSON.stringify(next));
@@ -1866,16 +1931,9 @@ export default function App() {
             inviteCode,
             memberIds: [user.uid],
             joined: true,
+            updatedAtMs: Date.now(),
           };
-          if (normalizedRoom.privacy === 'private') {
-            setPrivateRooms((prev) =>
-              prev.some((r) => r.id === savedRoomId) ? prev : [normalizedRoom, ...prev]
-            );
-          } else {
-            setRemoteRooms((prev) =>
-              prev.some((r) => r.id === savedRoomId) ? prev : [normalizedRoom, ...prev]
-            );
-          }
+          upsertRoomInLists(normalizedRoom);
           setCreateRoomOpen(false);
           setActiveRoomId(savedRoomId);
           navigate('room-thread', savedRoomId);
@@ -1890,7 +1948,7 @@ export default function App() {
         }
       })();
     },
-    [profile, user, navigate, showToast]
+    [profile, user, navigate, upsertRoomInLists, showToast]
   );
 
   const handleJoinRoom = useCallback(
@@ -1911,12 +1969,12 @@ export default function App() {
         const optimisticRoom: Room = {
           ...targetRoom,
           joined: true,
+          updatedAtMs: Date.now(),
           memberIds: targetRoom.memberIds?.includes(user.uid)
             ? targetRoom.memberIds
             : [...(targetRoom.memberIds ?? []), user.uid],
         };
-        const setter = targetRoom.privacy === 'private' ? setPrivateRooms : setRemoteRooms;
-        setter((prev) => [optimisticRoom, ...prev.filter((r) => r.id !== roomId)]);
+        upsertRoomInLists(optimisticRoom);
       }
       navigate('room-thread', roomId);
       if (user && targetRoom) {
@@ -1930,7 +1988,7 @@ export default function App() {
           });
       }
     },
-    [rooms, user, profile, navigate, showToast]
+    [rooms, user, profile, navigate, upsertRoomInLists, showToast]
   );
 
   const handleJoinRoomByCode = useCallback(
@@ -1945,12 +2003,12 @@ export default function App() {
           const normalized: Room = {
             ...joinedRoom,
             joined: true,
+            updatedAtMs: Date.now(),
             memberIds: joinedRoom.memberIds?.includes(user.uid)
               ? joinedRoom.memberIds
               : [...(joinedRoom.memberIds ?? []), user.uid],
           };
-          const setter = normalized.privacy === 'private' ? setPrivateRooms : setRemoteRooms;
-          setter((prev) => [normalized, ...prev.filter((r) => r.id !== roomId)]);
+          upsertRoomInLists(normalized);
         }
         setActiveRoomId(roomId);
         navigate('room-thread', roomId);
@@ -1962,7 +2020,7 @@ export default function App() {
         throw err instanceof Error ? err : new Error(msg);
       }
     },
-    [user, emailVerified, profile, navigate, showToast]
+    [user, emailVerified, profile, navigate, upsertRoomInLists, showToast]
   );
 
   const handleUpdateRoom = useCallback(
@@ -1979,19 +2037,27 @@ export default function App() {
       }
     ) => {
       if (!user) return;
-      const existingRoom = rooms.find((r) => r.id === roomId);
+      const existingRoom =
+        (liveActiveRoom?.id === roomId ? liveActiveRoom : null) ??
+        rooms.find((r) => r.id === roomId);
       if (!existingRoom) return;
       const isRoomOwner = existingRoom.ownerId === user.uid;
+      const optimisticRoom: Room = {
+        ...existingRoom,
+        ...patch,
+        updatedAtMs: Date.now(),
+      };
+      setLiveActiveRoom((prev) => (prev?.id === roomId ? { ...prev, ...optimisticRoom } : prev));
+      upsertRoomInLists(optimisticRoom);
       void updateRoomDetailsDoc(user, existingRoom, patch, isRoomOwner)
         .then((res) => {
-          const apply = (list: Room[]) =>
-            list.map((r) =>
-              r.id === roomId
-                ? { ...r, ...patch, inviteCode: res.inviteCode ?? r.inviteCode }
-                : r
-            );
-          setRemoteRooms(apply);
-          setPrivateRooms(apply);
+          const nextRoom: Room = {
+            ...optimisticRoom,
+            inviteCode: res.inviteCode ?? existingRoom.inviteCode,
+            updatedAtMs: Date.now(),
+          };
+          setLiveActiveRoom((prev) => (prev?.id === roomId ? { ...prev, ...nextRoom } : prev));
+          upsertRoomInLists(nextRoom);
           const changedFields: string[] = [];
           if (patch.tag && patch.tag !== existingRoom.tag) changedFields.push('ad');
           if (patch.description !== undefined && patch.description !== existingRoom.description) changedFields.push('açıklama');
@@ -2010,22 +2076,32 @@ export default function App() {
         })
         .catch((err) => {
           console.error('Update room error:', err);
+          setLiveActiveRoom((prev) => (prev?.id === roomId ? existingRoom : prev));
+          upsertRoomInLists(existingRoom);
           showToast('Oda güncellenemedi.');
         });
     },
-    [user, rooms, profile.name, showToast]
+    [user, rooms, liveActiveRoom, profile.name, upsertRoomInLists, showToast]
   );
 
   const handleToggleRoomModerator = useCallback(
     (roomId: string, memberUid: string) => {
-      const target = rooms.find((r) => r.id === roomId);
+      const target =
+        (liveActiveRoom?.id === roomId ? liveActiveRoom : null) ??
+        rooms.find((r) => r.id === roomId);
       if (!target) return;
       void toggleRoomModeratorDoc(target, memberUid)
         .then((nextMods) => {
+          const stamp = Date.now();
           const apply = (list: Room[]) =>
-            list.map((r) => (r.id === roomId ? { ...r, moderatorIds: nextMods } : r));
+            list.map((r) =>
+              r.id === roomId ? { ...r, moderatorIds: nextMods, updatedAtMs: stamp } : r
+            );
           setRemoteRooms(apply);
           setPrivateRooms(apply);
+          setLiveActiveRoom((prev) =>
+            prev?.id === roomId ? { ...prev, moderatorIds: nextMods, updatedAtMs: stamp } : prev
+          );
           const added = nextMods.includes(memberUid);
           if (user) {
             void addRoomModLogDoc(roomId, {
@@ -2042,15 +2118,27 @@ export default function App() {
           showToast('Yetki güncellenemedi.');
         });
     },
-    [rooms, user, profile.name, showToast]
+    [rooms, liveActiveRoom, user, profile.name, showToast]
   );
 
   const handleTransferRoomOwnership = useCallback(
     (roomId: string, newOwnerUid: string) => {
-      const target = rooms.find((r) => r.id === roomId);
+      const target =
+        (liveActiveRoom?.id === roomId ? liveActiveRoom : null) ??
+        rooms.find((r) => r.id === roomId);
       if (!target) return;
       void transferRoomOwnershipDoc(target, newOwnerUid)
         .then(() => {
+          const stamp = Date.now();
+          const apply = (list: Room[]) =>
+            list.map((r) =>
+              r.id === roomId ? { ...r, ownerId: newOwnerUid, updatedAtMs: stamp } : r
+            );
+          setRemoteRooms(apply);
+          setPrivateRooms(apply);
+          setLiveActiveRoom((prev) =>
+            prev?.id === roomId ? { ...prev, ownerId: newOwnerUid, updatedAtMs: stamp } : prev
+          );
           if (user) {
             void addRoomModLogDoc(roomId, {
               actorId: user.uid,
@@ -2066,7 +2154,7 @@ export default function App() {
           showToast('Sahiplik devredilemedi.');
         });
     },
-    [rooms, user, profile.name, showToast]
+    [rooms, liveActiveRoom, user, profile.name, showToast]
   );
 
   const handleBulkInviteMembers = useCallback(
@@ -2277,23 +2365,24 @@ export default function App() {
 
   const handleBanRoomMember = useCallback(
     (roomId: string, memberUid: string) => {
-      const target = rooms.find((r) => r.id === roomId);
+      const target =
+        (liveActiveRoom?.id === roomId ? liveActiveRoom : null) ??
+        rooms.find((r) => r.id === roomId);
       if (!target) return;
       void banMemberFromRoomDoc(target, memberUid)
         .then((nextBanned) => {
-          const apply = (list: Room[]) =>
-            list.map((r) =>
-              r.id === roomId
-                ? {
-                    ...r,
-                    bannedIds: nextBanned,
-                    memberIds: (r.memberIds ?? []).filter((id) => id !== memberUid),
-                    moderatorIds: (r.moderatorIds ?? []).filter((id) => id !== memberUid),
-                  }
-                : r
-            );
+          const stamp = Date.now();
+          const patchRoom = (r: Room): Room => ({
+            ...r,
+            bannedIds: nextBanned,
+            memberIds: (r.memberIds ?? []).filter((id) => id !== memberUid),
+            moderatorIds: (r.moderatorIds ?? []).filter((id) => id !== memberUid),
+            updatedAtMs: stamp,
+          });
+          const apply = (list: Room[]) => list.map((r) => (r.id === roomId ? patchRoom(r) : r));
           setRemoteRooms(apply);
           setPrivateRooms(apply);
+          setLiveActiveRoom((prev) => (prev?.id === roomId ? patchRoom(prev) : prev));
           if (user) {
             void addRoomModLogDoc(roomId, {
               actorId: user.uid,
@@ -2309,19 +2398,27 @@ export default function App() {
           showToast('Üye yasaklanamadı.');
         });
     },
-    [rooms, user, profile.name, showToast]
+    [rooms, liveActiveRoom, user, profile.name, showToast]
   );
 
   const handleUnbanRoomMember = useCallback(
     (roomId: string, memberUid: string) => {
-      const target = rooms.find((r) => r.id === roomId);
+      const target =
+        (liveActiveRoom?.id === roomId ? liveActiveRoom : null) ??
+        rooms.find((r) => r.id === roomId);
       if (!target) return;
       void unbanMemberFromRoomDoc(target, memberUid)
         .then((nextBanned) => {
+          const stamp = Date.now();
           const apply = (list: Room[]) =>
-            list.map((r) => (r.id === roomId ? { ...r, bannedIds: nextBanned } : r));
+            list.map((r) =>
+              r.id === roomId ? { ...r, bannedIds: nextBanned, updatedAtMs: stamp } : r
+            );
           setRemoteRooms(apply);
           setPrivateRooms(apply);
+          setLiveActiveRoom((prev) =>
+            prev?.id === roomId ? { ...prev, bannedIds: nextBanned, updatedAtMs: stamp } : prev
+          );
           if (user) {
             void addRoomModLogDoc(roomId, {
               actorId: user.uid,
@@ -2337,20 +2434,28 @@ export default function App() {
           showToast('Yasak kaldırılamadı.');
         });
     },
-    [rooms, user, profile.name, showToast]
+    [rooms, liveActiveRoom, user, profile.name, showToast]
   );
 
   const handleToggleMuteRoomMember = useCallback(
     (roomId: string, memberUid: string) => {
-      const target = rooms.find((r) => r.id === roomId);
+      const target =
+        (liveActiveRoom?.id === roomId ? liveActiveRoom : null) ??
+        rooms.find((r) => r.id === roomId);
       if (!target) return;
       const wasMuted = Boolean(target.mutedMemberIds?.includes(memberUid));
       void toggleMuteRoomMemberDoc(target, memberUid)
         .then((nextMuted) => {
+          const stamp = Date.now();
           const apply = (list: Room[]) =>
-            list.map((r) => (r.id === roomId ? { ...r, mutedMemberIds: nextMuted } : r));
+            list.map((r) =>
+              r.id === roomId ? { ...r, mutedMemberIds: nextMuted, updatedAtMs: stamp } : r
+            );
           setRemoteRooms(apply);
           setPrivateRooms(apply);
+          setLiveActiveRoom((prev) =>
+            prev?.id === roomId ? { ...prev, mutedMemberIds: nextMuted, updatedAtMs: stamp } : prev
+          );
           if (user) {
             void addRoomModLogDoc(roomId, {
               actorId: user.uid,
@@ -2366,20 +2471,28 @@ export default function App() {
           showToast('İşlem tamamlanamadı.');
         });
     },
-    [rooms, user, profile.name, showToast]
+    [rooms, liveActiveRoom, user, profile.name, showToast]
   );
 
   const handleRegenerateRoomInviteCode = useCallback(
     async (roomId: string) => {
       if (!user) return;
-      const target = rooms.find((r) => r.id === roomId);
+      const target =
+        (liveActiveRoom?.id === roomId ? liveActiveRoom : null) ??
+        rooms.find((r) => r.id === roomId);
       if (!target) return;
       try {
         const nextCode = await regenerateRoomInviteCodeDoc(user, target);
+        const stamp = Date.now();
         const apply = (list: Room[]) =>
-          list.map((r) => (r.id === roomId ? { ...r, inviteCode: nextCode } : r));
+          list.map((r) =>
+            r.id === roomId ? { ...r, inviteCode: nextCode, updatedAtMs: stamp } : r
+          );
         setRemoteRooms(apply);
         setPrivateRooms(apply);
+        setLiveActiveRoom((prev) =>
+          prev?.id === roomId ? { ...prev, inviteCode: nextCode, updatedAtMs: stamp } : prev
+        );
         void addRoomModLogDoc(roomId, {
           actorId: user.uid,
           actorName: profile.name || 'Yönetici',
@@ -2391,7 +2504,7 @@ export default function App() {
         showToast('Davet kodu yenilenemedi.');
       }
     },
-    [user, rooms, profile.name, showToast]
+    [user, rooms, liveActiveRoom, profile.name, showToast]
   );
 
   const handleInviteMember = useCallback(
@@ -2640,10 +2753,15 @@ export default function App() {
       if (!user) return;
       const prevRemote = remoteRooms;
       const prevPrivate = privateRooms;
+      const prevLive = liveActiveRoom;
+      const stamp = Date.now();
       const apply = (list: Room[]) =>
-        list.map((r) => (r.id === roomId ? { ...r, pinnedMessage: pinned } : r));
+        list.map((r) => (r.id === roomId ? { ...r, pinnedMessage: pinned, updatedAtMs: stamp } : r));
       setRemoteRooms(apply);
       setPrivateRooms(apply);
+      setLiveActiveRoom((prev) =>
+        prev?.id === roomId ? { ...prev, pinnedMessage: pinned, updatedAtMs: stamp } : prev
+      );
       void pinRoomMessageDoc(roomId, pinned)
         .then(() => {
           showToast(pinned ? 'Mesaj odaya sabitlendi' : 'Sabitleme kaldırıldı');
@@ -2651,10 +2769,11 @@ export default function App() {
         .catch(() => {
           setRemoteRooms(prevRemote);
           setPrivateRooms(prevPrivate);
+          setLiveActiveRoom(prevLive);
           showToast('Sabitleme güncellenemedi');
         });
     },
-    [user, remoteRooms, privateRooms, showToast]
+    [user, remoteRooms, privateRooms, liveActiveRoom, showToast]
   );
 
   const handleTogglePinChat = useCallback(
@@ -3541,12 +3660,28 @@ export default function App() {
       : formatLastSeenLabel(peer.lastSeenMs, presenceNow);
   }, [activeChat, cloudUserMap, presenceNow]);
 
-  const activeRoom = useMemo(
-    () =>
-      rooms.find((r) => r.id === activeRoomId) ||
-      (route === 'room-thread' ? undefined : rooms[0]),
-    [rooms, activeRoomId, route]
-  );
+  const activeRoom = useMemo(() => {
+    const listed = rooms.find((r) => r.id === activeRoomId);
+    if (liveActiveRoom && liveActiveRoom.id === activeRoomId) {
+      if (!listed) {
+        return {
+          ...liveActiveRoom,
+          pinned: pinnedRoomIds.includes(liveActiveRoom.id),
+          unreadCount: unreadByRoom[liveActiveRoom.id] ?? 0,
+        };
+      }
+      const liveStamp = Math.max(liveActiveRoom.updatedAtMs ?? 0, liveActiveRoom.lastMessageAtMs ?? 0);
+      const listStamp = Math.max(listed.updatedAtMs ?? 0, listed.lastMessageAtMs ?? 0);
+      return liveStamp >= listStamp
+        ? {
+            ...liveActiveRoom,
+            pinned: pinnedRoomIds.includes(liveActiveRoom.id),
+            unreadCount: unreadByRoom[liveActiveRoom.id] ?? 0,
+          }
+        : listed;
+    }
+    return listed || (route === 'room-thread' ? undefined : rooms[0]);
+  }, [rooms, liveActiveRoom, activeRoomId, route, pinnedRoomIds, unreadByRoom]);
 
   const canManageActiveRoom = Boolean(
     uid &&
@@ -3554,13 +3689,14 @@ export default function App() {
       (activeRoom.ownerId === uid || activeRoom.moderatorIds?.includes(uid))
   );
 
+  const activeRoomIdForLogs = activeRoom?.id;
   useEffect(() => {
-    if (!authReady || !uid || route !== 'room-thread' || !activeRoom || !canManageActiveRoom) {
+    if (!authReady || !uid || route !== 'room-thread' || !activeRoomIdForLogs || !canManageActiveRoom) {
       setRoomModLogs([]);
       return;
     }
-    return subscribeRoomModLogs(activeRoom.id, setRoomModLogs);
-  }, [authReady, uid, route, activeRoom, canManageActiveRoom]);
+    return subscribeRoomModLogs(activeRoomIdForLogs, setRoomModLogs);
+  }, [authReady, uid, route, activeRoomIdForLogs, canManageActiveRoom]);
 
   const activeContact = useMemo<ContactProfile>(() => {
     const peer = cloudUserMap.get(activeContactSlug);
@@ -3708,6 +3844,24 @@ export default function App() {
       if (uid) void markStoryViewedDoc(storyId, uid);
     },
     [uid]
+  );
+
+  const handleOpenMention = useCallback(
+    (rawHandle: string) => {
+      const normalized = rawHandle.trim().toLowerCase();
+      if (!normalized) return;
+      if (profile.handle && profile.handle.trim().toLowerCase() === normalized) {
+        navigate('profile');
+        return;
+      }
+      const target = cloudUsers.find((u) => u.handle.trim().toLowerCase() === normalized);
+      if (target) {
+        navigate('contact-profile', target.uid);
+      } else {
+        showToast('Kullanıcı profili bulunamadı.');
+      }
+    },
+    [profile.handle, cloudUsers, navigate, showToast]
   );
 
   // Loading splash while Firebase Auth resolves
@@ -3953,6 +4107,8 @@ export default function App() {
             chatWallpaperClass={chatWallpaperClass}
             onDraftChange={handleDraftChange}
             initialUnreadCount={enteredUnreadRef.current.get(`dm:${activeChat.id}`) ?? 0}
+            currentHandle={profile.handle}
+            onMentionClick={handleOpenMention}
           />
         );
       }
@@ -4064,7 +4220,7 @@ export default function App() {
               });
             }}
             hasUnseenStory={Boolean(
-              activeContactStoryUser && !seenStoryIds.includes(activeContactStoryUser.id)
+              activeContactStoryUser && hasUnseenStoryItems(activeContactStoryUser.items, seenStoryIds, uid)
             )}
             onOpenStory={
               activeContactStoryIndex >= 0
@@ -4192,6 +4348,84 @@ export default function App() {
               });
             }}
             onToggleStoryHighlight={handleToggleStoryHighlight}
+            exportChats={displayChats.map((c) => ({ id: c.id, label: c.name }))}
+            exportRooms={rooms
+              .filter((r) => r.joined || (uid && r.ownerId === uid))
+              .map((r) => ({ id: r.id, label: r.tag }))}
+            onExportChat={async (chatId, format) => {
+              if (!uid) return;
+              const target = displayChats.find((c) => c.id === chatId);
+              if (!target) return;
+              try {
+                const loaded = dmMessages[chatId];
+                const msgs =
+                  loaded && loaded.length > 0
+                    ? loaded
+                    : await fetchDmMessagesOnce(chatId, uid, 120);
+                const base = sanitizeExportFilename(target.name);
+                if (format === 'txt') {
+                  downloadTextFile(`${base}.txt`, formatChatAsTxt(target.name, msgs, profile.name || 'Sen'), 'text/plain');
+                } else {
+                  downloadTextFile(`${base}.json`, formatChatAsJson(target.name, msgs, profile.name || 'Sen'), 'application/json');
+                }
+                showToast(`${target.name} ${format.toUpperCase()} olarak indirildi`);
+              } catch {
+                showToast('Sohbet dışa aktarılamadı.');
+              }
+            }}
+            onExportRoom={async (roomId, format) => {
+              if (!uid) return;
+              const target = rooms.find((r) => r.id === roomId);
+              if (!target) return;
+              try {
+                const loaded = roomMessages[roomId];
+                const msgs =
+                  loaded && loaded.length > 0
+                    ? loaded
+                    : await fetchRoomMessagesOnce(roomId, uid, 120);
+                const base = sanitizeExportFilename(target.tag);
+                if (format === 'txt') {
+                  downloadTextFile(`${base}.txt`, formatChatAsTxt(target.tag, msgs, profile.name || 'Sen'), 'text/plain');
+                } else {
+                  downloadTextFile(`${base}.json`, formatChatAsJson(target.tag, msgs, profile.name || 'Sen'), 'application/json');
+                }
+                showToast(`${target.tag} ${format.toUpperCase()} olarak indirildi`);
+              } catch {
+                showToast('Oda dışa aktarılamadı.');
+              }
+            }}
+            onExportAllData={async (format) => {
+              if (!uid) return;
+              try {
+                const myRooms = rooms.filter((r) => r.joined || r.ownerId === uid);
+                const entries: BulkExportEntry[] = [];
+                for (const chat of displayChats) {
+                  const loaded = dmMessages[chat.id];
+                  const msgs =
+                    loaded && loaded.length > 0
+                      ? loaded
+                      : await fetchDmMessagesOnce(chat.id, uid, 120).catch(() => []);
+                  entries.push({ kind: 'dm', title: chat.name, messages: msgs });
+                }
+                for (const room of myRooms) {
+                  const loaded = roomMessages[room.id];
+                  const msgs =
+                    loaded && loaded.length > 0
+                      ? loaded
+                      : await fetchRoomMessagesOnce(room.id, uid, 120).catch(() => []);
+                  entries.push({ kind: 'room', title: room.tag, messages: msgs });
+                }
+                const stamp = new Date().toISOString().slice(0, 10);
+                if (format === 'txt') {
+                  downloadTextFile(`skynet_yedek_${stamp}.txt`, formatBulkBackupAsTxt(entries, profile.name || 'Sen'), 'text/plain');
+                } else {
+                  downloadTextFile(`skynet_yedek_${stamp}.json`, formatBulkBackupAsJson(entries, profile.name || 'Sen'), 'application/json');
+                }
+                showToast(`Tüm veriler ${format.toUpperCase()} olarak indirildi`);
+              } catch {
+                showToast('Yedek oluşturulamadı.');
+              }
+            }}
           />
         );
       case 'home':
@@ -4211,8 +4445,8 @@ export default function App() {
             onClearAllNotifications={handleClearAllNotifications}
             onOpenNotification={handleOpenNotification}
             onNavigate={navigate}
-            onOpenStory={(index) => {
-              setStoryViewerItemIdx(0);
+            onOpenStory={(index, itemIndex = 0) => {
+              setStoryViewerItemIdx(itemIndex);
               setStoryViewerIndex(index);
             }}
             onOpenStoryCreator={() => setStoryCreatorOpen(true)}

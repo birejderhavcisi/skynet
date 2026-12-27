@@ -9,6 +9,7 @@ import {
   getDoc,
   getDocFromServer,
   getDocs,
+  increment,
   limit,
   limitToLast,
   onSnapshot,
@@ -611,7 +612,8 @@ function mapDocToRoom(
   docId: string,
   data: Record<string, unknown>,
   pinnedRoomIds: string[],
-  myUid = ''
+  myUid = '',
+  hasPendingWrites = false
 ): Room {
   const id = String(data.id || docId);
   const ownerId = typeof data.ownerId === 'string' ? data.ownerId : undefined;
@@ -632,7 +634,15 @@ function mapDocToRoom(
       ? data.lastMessageAt.toMillis()
       : data.updatedAt instanceof Timestamp
         ? data.updatedAt.toMillis()
-        : 0;
+        : hasPendingWrites
+          ? Date.now()
+          : 0;
+  const updatedAtMs =
+    data.updatedAt instanceof Timestamp
+      ? data.updatedAt.toMillis()
+      : hasPendingWrites
+        ? Date.now()
+        : lastMessageAtMs;
   const joined = myUid
     ? ownerId === myUid || Boolean(memberIds && memberIds.includes(myUid))
     : true;
@@ -647,6 +657,7 @@ function mapDocToRoom(
     lastActivity: String(data.lastActivity || 'Oda aktif'),
     lastSenderId: typeof data.lastSenderId === 'string' ? data.lastSenderId : undefined,
     lastMessageAtMs,
+    updatedAtMs,
     ownerId,
     inviteCode: typeof data.inviteCode === 'string' ? data.inviteCode : undefined,
     memberIds,
@@ -672,13 +683,19 @@ export function subscribePublicRooms(
   myUid = ''
 ): () => void {
   const path = 'rooms';
-  const q = query(collection(db, path), where('privacy', '==', 'public'), limit(40));
+  const q = query(collection(db, path), where('privacy', '==', 'public'), limit(100));
   return onSnapshot(
     q,
     (snapshot) => {
       onData(
         snapshot.docs.map((d) =>
-          mapDocToRoom(d.id, d.data() as Record<string, unknown>, pinnedRoomIds, myUid)
+          mapDocToRoom(
+            d.id,
+            d.data({ serverTimestamps: 'estimate' }) as Record<string, unknown>,
+            pinnedRoomIds,
+            myUid,
+            d.metadata.hasPendingWrites
+          )
         )
       );
     },
@@ -700,19 +717,30 @@ export function subscribeMyPrivateRooms(
   const emit = () => {
     const merged = new Map<string, Room>();
     ownerMap.forEach((v, k) => merged.set(k, v));
-    invitedMap.forEach((v, k) => merged.set(k, v));
+    invitedMap.forEach((v, k) => {
+      const prev = merged.get(k);
+      if (!prev || (v.updatedAtMs ?? 0) >= (prev.updatedAtMs ?? 0)) {
+        merged.set(k, v);
+      }
+    });
     onData(Array.from(merged.values()));
   };
 
-  const qOwned = query(collection(db, path), where('ownerId', '==', myUid), limit(30));
-  const qMember = query(collection(db, path), where('memberIds', 'array-contains', myUid), limit(40));
+  const qOwned = query(collection(db, path), where('ownerId', '==', myUid), limit(40));
+  const qMember = query(collection(db, path), where('memberIds', 'array-contains', myUid), limit(60));
 
   const unsubOwned = onSnapshot(
     qOwned,
     (snapshot) => {
       ownerMap.clear();
       snapshot.docs.forEach((d) => {
-        const mapped = mapDocToRoom(d.id, d.data() as Record<string, unknown>, pinnedRoomIds, myUid);
+        const mapped = mapDocToRoom(
+          d.id,
+          d.data({ serverTimestamps: 'estimate' }) as Record<string, unknown>,
+          pinnedRoomIds,
+          myUid,
+          d.metadata.hasPendingWrites
+        );
         ownerMap.set(mapped.id, mapped);
       });
       emit();
@@ -727,7 +755,13 @@ export function subscribeMyPrivateRooms(
     (snapshot) => {
       invitedMap.clear();
       snapshot.docs.forEach((d) => {
-        const mapped = mapDocToRoom(d.id, d.data() as Record<string, unknown>, pinnedRoomIds, myUid);
+        const mapped = mapDocToRoom(
+          d.id,
+          d.data({ serverTimestamps: 'estimate' }) as Record<string, unknown>,
+          pinnedRoomIds,
+          myUid,
+          d.metadata.hasPendingWrites
+        );
         invitedMap.set(mapped.id, mapped);
       });
       emit();
@@ -746,7 +780,7 @@ export function subscribeMyPrivateRooms(
 export async function fetchPublicRooms(pinnedRoomIds: string[] = []): Promise<Room[]> {
   const path = 'rooms';
   try {
-    const q = query(collection(db, path), where('privacy', '==', 'public'), limit(40));
+    const q = query(collection(db, path), where('privacy', '==', 'public'), limit(100));
     const snap = await getDocs(q);
     return snap.docs.map((d) =>
       mapDocToRoom(d.id, d.data() as Record<string, unknown>, pinnedRoomIds)
@@ -885,25 +919,35 @@ export function subscribeRoomDoc(
   roomId: string,
   myUid: string,
   onData: (room: Room) => void,
-  onDeleted: () => void
+  onEvicted: (reason: 'deleted' | 'revoked') => void
 ): () => void {
   const safeRoomId = sanitizeId(roomId);
   return onSnapshot(
     doc(db, 'rooms', safeRoomId),
     (snapshot) => {
       if (!snapshot.exists()) {
-        onDeleted();
+        onEvicted('deleted');
         return;
       }
-      onData(mapDocToRoom(snapshot.id, snapshot.data() as Record<string, unknown>, [], myUid));
+      onData(
+        mapDocToRoom(
+          snapshot.id,
+          snapshot.data({ serverTimestamps: 'estimate' }) as Record<string, unknown>,
+          [],
+          myUid,
+          snapshot.metadata.hasPendingWrites
+        )
+      );
     },
     (error) => {
       const code =
         error && typeof error === 'object' && 'code' in error
           ? String((error as { code: unknown }).code)
           : '';
-      if (code === 'permission-denied' || code === 'not-found') {
-        onDeleted();
+      if (code === 'not-found') {
+        onEvicted('deleted');
+      } else if (code === 'permission-denied') {
+        onEvicted('revoked');
       } else {
         console.warn('Room doc listener warning:', error);
       }
@@ -989,12 +1033,15 @@ export async function joinRoomDoc(
     }
     await setDoc(doc(db, 'rooms', roomId, 'members', user.uid), memberPayload);
     const alreadyMember = Boolean(room.memberIds?.includes(user.uid));
-    await updateDoc(doc(db, 'rooms', roomId), {
+    const roomUpdate: Record<string, unknown> = {
       memberIds: arrayUnion(user.uid),
-      activeCount: alreadyMember ? Math.max(1, room.activeCount) : Math.max(1, room.activeCount + 1),
       lastActivity: clampString(`${profile.handle.replace('@', '')} odaya katıldı.`, 200),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (!alreadyMember) {
+      roomUpdate.activeCount = increment(1);
+    }
+    await updateDoc(doc(db, 'rooms', roomId), roomUpdate);
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, memberPath);
   }
@@ -1089,11 +1136,15 @@ export async function leaveRoomDoc(user: User, room: Room): Promise<void> {
   const memberPath = `rooms/${roomId}/members/${user.uid}`;
   try {
     await deleteDoc(doc(db, 'rooms', roomId, 'members', user.uid));
-    await updateDoc(doc(db, 'rooms', roomId), {
+    const memberInList = Boolean(room.memberIds?.includes(user.uid));
+    const leaveUpdate: Record<string, unknown> = {
       memberIds: arrayRemove(user.uid),
-      activeCount: Math.max(0, room.activeCount - 1),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (memberInList && room.activeCount > 0) {
+      leaveUpdate.activeCount = increment(-1);
+    }
+    await updateDoc(doc(db, 'rooms', roomId), leaveUpdate);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, memberPath);
   }
@@ -1105,11 +1156,14 @@ export async function removeMemberFromRoomDoc(room: Room, memberUid: string): Pr
   const memberPath = `rooms/${roomId}/members/${safeMemberUid}`;
   try {
     await deleteDoc(doc(db, 'rooms', roomId, 'members', safeMemberUid));
-    await updateDoc(doc(db, 'rooms', roomId), {
+    const removeUpdate: Record<string, unknown> = {
       memberIds: arrayRemove(safeMemberUid),
-      activeCount: Math.max(1, room.activeCount - 1),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (room.activeCount > 1) {
+      removeUpdate.activeCount = increment(-1);
+    }
+    await updateDoc(doc(db, 'rooms', roomId), removeUpdate);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, memberPath);
   }
@@ -1169,53 +1223,79 @@ export async function updateRoomDetailsDoc(
   if (typeof patch.tag === 'string') {
     const rawTag = patch.tag.trim();
     const formatted = rawTag.startsWith('#') ? rawTag : `#${rawTag}`;
-    if (formatted.length >= 2) updateData.tag = clampString(formatted, 40);
+    if (formatted.length >= 2) {
+      const nextTag = clampString(formatted, 40);
+      if (nextTag !== room.tag) updateData.tag = nextTag;
+    }
   }
   if (typeof patch.description === 'string') {
-    updateData.description = clampString(patch.description, 160);
+    const nextDesc = clampString(patch.description, 160);
+    if (nextDesc !== room.description) updateData.description = nextDesc;
   }
   if (typeof patch.rules === 'string') {
-    updateData.rules = clampString(patch.rules, 500);
+    const nextRules = clampString(patch.rules, 500);
+    if (nextRules !== (room.rules ?? '')) updateData.rules = nextRules;
   }
   if (typeof patch.announcement === 'string') {
-    updateData.announcement = clampString(patch.announcement, 300);
+    const nextAnnouncement = clampString(patch.announcement, 300);
+    if (nextAnnouncement !== (room.announcement ?? '')) updateData.announcement = nextAnnouncement;
   }
   if (typeof patch.slowModeSeconds === 'number' && Number.isFinite(patch.slowModeSeconds)) {
-    updateData.slowModeSeconds = Math.max(0, Math.min(300, Math.round(patch.slowModeSeconds)));
+    const nextSlow = Math.max(0, Math.min(300, Math.round(patch.slowModeSeconds)));
+    if (nextSlow !== (room.slowModeSeconds ?? 0)) updateData.slowModeSeconds = nextSlow;
   }
-  if (patch.icon) {
+  if (patch.icon && patch.icon !== room.icon) {
     updateData.icon = patch.icon;
   }
+  let inviteCodeToSync: string | undefined;
+  let nextPrivacy: 'public' | 'private' = room.privacy;
   if (isOwner && patch.privacy && patch.privacy !== room.privacy) {
     updateData.privacy = patch.privacy;
+    nextPrivacy = patch.privacy;
     if (patch.privacy === 'private') {
       const code = (room.inviteCode?.trim() || generateInviteCode())
         .toUpperCase()
         .replace(/[^A-Z0-9_-]/g, '');
       updateData.inviteCode = code;
       nextInviteCode = code;
-      await setDoc(doc(db, 'roomInvites', code), {
-        code,
-        roomId,
-        roomTag: clampString((updateData.tag as string) || room.tag, 40) || `#${roomId}`,
-        privacy: 'private',
-        ownerId: user.uid,
-        createdAt: serverTimestamp(),
-      });
+      inviteCodeToSync = code;
     } else if (room.inviteCode) {
-      await setDoc(doc(db, 'roomInvites', sanitizeId(room.inviteCode.toUpperCase())), {
-        code: sanitizeId(room.inviteCode.toUpperCase()),
-        roomId,
-        roomTag: clampString((updateData.tag as string) || room.tag, 40) || `#${roomId}`,
-        privacy: 'public',
-        ownerId: user.uid,
-        createdAt: serverTimestamp(),
-      }).catch(() => {});
+      inviteCodeToSync = sanitizeId(room.inviteCode.toUpperCase());
     }
+  } else if (isOwner && updateData.tag !== undefined && room.inviteCode) {
+    inviteCodeToSync = sanitizeId(room.inviteCode.toUpperCase());
+  }
+
+  // Skip no-op writes when nothing actually changed
+  if (Object.keys(updateData).length === 1 && !inviteCodeToSync) {
+    return { inviteCode: nextInviteCode };
   }
 
   try {
+    // Update the room document first so invite sync can never block real-time room updates
     await updateDoc(doc(db, 'rooms', roomId), updateData);
+    if (inviteCodeToSync) {
+      const safeCode = sanitizeId(inviteCodeToSync.toUpperCase());
+      const inviteRef = doc(db, 'roomInvites', safeCode);
+      const nextTag = clampString((updateData.tag as string) || room.tag, 40) || `#${roomId}`;
+      const inviteSnap = await getDoc(inviteRef).catch(() => null);
+      if (inviteSnap && inviteSnap.exists()) {
+        // Preserve createdAt to satisfy firestore.rules roomInvites update constraint
+        await updateDoc(inviteRef, {
+          roomTag: nextTag,
+          privacy: nextPrivacy,
+        }).catch((err) => console.warn('Room invite sync warning:', err));
+      } else {
+        await setDoc(inviteRef, {
+          code: safeCode,
+          roomId,
+          roomTag: nextTag,
+          privacy: nextPrivacy,
+          ownerId: user.uid,
+          createdAt: serverTimestamp(),
+        }).catch((err) => console.warn('Room invite create warning:', err));
+      }
+    }
     return { inviteCode: nextInviteCode };
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -1229,12 +1309,15 @@ export async function banMemberFromRoomDoc(room: Room, memberUid: string): Promi
   const nextBanned = Array.from(new Set([...currentBanned, safeUid])).slice(0, 50);
   try {
     await deleteDoc(doc(db, 'rooms', roomId, 'members', safeUid)).catch(() => {});
-    await updateDoc(doc(db, 'rooms', roomId), {
+    const banUpdate: Record<string, unknown> = {
       bannedIds: nextBanned,
       memberIds: arrayRemove(safeUid),
-      activeCount: Math.max(1, room.activeCount - 1),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (room.memberIds?.includes(safeUid) && room.activeCount > 1) {
+      banUpdate.activeCount = increment(-1);
+    }
+    await updateDoc(doc(db, 'rooms', roomId), banUpdate);
     return nextBanned;
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `rooms/${roomId}`);
@@ -1316,14 +1399,14 @@ export async function transferRoomOwnershipDoc(
     });
     if (room.inviteCode) {
       const safeCode = sanitizeId(room.inviteCode.toUpperCase());
-      await setDoc(doc(db, 'roomInvites', safeCode), {
-        code: safeCode,
-        roomId,
-        roomTag: clampString(room.tag, 40) || `#${roomId}`,
-        privacy: room.privacy,
-        ownerId: safeNewOwner,
-        createdAt: serverTimestamp(),
-      }).catch(() => {});
+      const inviteRef = doc(db, 'roomInvites', safeCode);
+      const inviteSnap = await getDoc(inviteRef).catch(() => null);
+      if (inviteSnap && inviteSnap.exists()) {
+        await updateDoc(inviteRef, {
+          roomTag: clampString(room.tag, 40) || `#${roomId}`,
+          privacy: room.privacy,
+        }).catch(() => {});
+      }
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `rooms/${roomId}`);
@@ -1711,16 +1794,24 @@ export function subscribePublicStories(
   const path = 'stories';
   let publicDocs: QueryDocumentSnapshot<DocumentData>[] = [];
   let closeFriendDocs: QueryDocumentSnapshot<DocumentData>[] = [];
+  let myDocs: QueryDocumentSnapshot<DocumentData>[] = [];
 
   const emitMerged = () => {
-    const map = new Map<string, QueryDocumentSnapshot<DocumentData>>();
-    for (const d of publicDocs) map.set(d.id, d);
-    for (const d of closeFriendDocs) map.set(d.id, d);
+    const map = new Map<string, { id: string; data: () => Record<string, unknown> }>();
+    const addDocs = (list: QueryDocumentSnapshot<DocumentData>[]) => {
+      for (const d of list) {
+        const estimated = d.data({ serverTimestamps: 'estimate' }) as Record<string, unknown>;
+        map.set(d.id, { id: d.id, data: () => estimated });
+      }
+    };
+    addDocs(publicDocs);
+    addDocs(closeFriendDocs);
+    addDocs(myDocs);
     const mergedDocs = Array.from(map.values()).filter((d) => !d.data()?.archived);
     onData(mapStoryDocs(mergedDocs, myUid));
   };
 
-  const qPublic = query(collection(db, path), where('isPublic', '==', true), limit(50));
+  const qPublic = query(collection(db, path), where('isPublic', '==', true), limit(200));
   const unsubPublic = onSnapshot(
     qPublic,
     (snapshot) => {
@@ -1733,11 +1824,12 @@ export function subscribePublicStories(
   );
 
   let unsubClose = () => {};
+  let unsubMine = () => {};
   if (myUid) {
     const qClose = query(
       collection(db, path),
       where('allowedViewerIds', 'array-contains', myUid),
-      limit(30)
+      limit(100)
     );
     unsubClose = onSnapshot(
       qClose,
@@ -1749,11 +1841,28 @@ export function subscribePublicStories(
         console.warn('Close friends stories listener warning:', error);
       }
     );
+
+    const qMine = query(
+      collection(db, path),
+      where('authorId', '==', myUid),
+      limit(50)
+    );
+    unsubMine = onSnapshot(
+      qMine,
+      (snapshot) => {
+        myDocs = snapshot.docs;
+        emitMerged();
+      },
+      (error) => {
+        console.warn('My stories listener warning:', error);
+      }
+    );
   }
 
   return () => {
     unsubPublic();
     unsubClose();
+    unsubMine();
   };
 }
 
@@ -2850,3 +2959,56 @@ export async function deleteSavedItemDoc(uid: string, itemId: string): Promise<v
   const safeId = sanitizeId(itemId);
   await deleteDoc(doc(db, 'users', uid, 'savedItems', safeId));
 }
+
+export async function fetchDmMessagesOnce(
+  threadId: string,
+  myUid: string,
+  messageLimit = 120
+): Promise<ChatMessage[]> {
+  const safeThreadId = sanitizeId(threadId);
+  const q = query(
+    collection(db, 'dmThreads', safeThreadId, 'messages'),
+    orderBy('createdAt', 'asc'),
+    limitToLast(messageLimit)
+  );
+  const snapshot = await getDocs(q);
+  const nowMs = Date.now();
+  return snapshot.docs
+    .filter((d) => {
+      const data = d.data();
+      const deletedFor = data.deletedFor;
+      if (Array.isArray(deletedFor) && deletedFor.includes(myUid)) return false;
+      if (isMessageExpired(typeof data.expiresAtMs === 'number' ? data.expiresAtMs : undefined, nowMs)) {
+        return false;
+      }
+      return true;
+    })
+    .map((d) => mapDocToChatMessage(d.id, d.data() as Record<string, unknown>, myUid));
+}
+
+export async function fetchRoomMessagesOnce(
+  roomId: string,
+  myUid: string,
+  messageLimit = 120
+): Promise<ChatMessage[]> {
+  const safeRoomId = sanitizeId(roomId);
+  const q = query(
+    collection(db, 'rooms', safeRoomId, 'messages'),
+    orderBy('createdAt', 'asc'),
+    limitToLast(messageLimit)
+  );
+  const snapshot = await getDocs(q);
+  const nowMs = Date.now();
+  return snapshot.docs
+    .filter((d) => {
+      const data = d.data();
+      const deletedFor = data.deletedFor;
+      if (Array.isArray(deletedFor) && deletedFor.includes(myUid)) return false;
+      if (isMessageExpired(typeof data.expiresAtMs === 'number' ? data.expiresAtMs : undefined, nowMs)) {
+        return false;
+      }
+      return true;
+    })
+    .map((d) => mapDocToChatMessage(d.id, d.data() as Record<string, unknown>, myUid));
+}
+

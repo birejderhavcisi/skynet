@@ -110,3 +110,65 @@ export function downloadTextFile(filename: string, content: string, mimeType: st
   document.body.removeChild(link);
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+export interface BulkExportEntry {
+  kind: 'dm' | 'room';
+  title: string;
+  messages: ChatMessage[];
+}
+
+export function formatBulkBackupAsTxt(
+  entries: BulkExportEntry[],
+  myLabel = 'Sen'
+): string {
+  const exportedAt = new Date().toLocaleString('tr-TR');
+  const totalMessages = entries.reduce((sum, e) => sum + e.messages.length, 0);
+  const sections: string[] = [
+    'SkyNet Tam Sohbet ve Oda Yedeği',
+    `Dışa Aktarma Tarihi: ${exportedAt}`,
+    `Toplam Kayıt: ${entries.length} (${totalMessages} mesaj)`,
+    '========================================',
+  ];
+  for (const entry of entries) {
+    const label = entry.kind === 'room' ? `Oda: ${entry.title}` : `Sohbet: ${entry.title}`;
+    sections.push('', formatChatAsTxt(label, entry.messages, myLabel));
+  }
+  return sections.join('\n');
+}
+
+export function formatBulkBackupAsJson(
+  entries: BulkExportEntry[],
+  myLabel = 'Sen'
+): string {
+  const payload = {
+    app: 'SkyNet',
+    exportedAt: new Date().toISOString(),
+    conversationCount: entries.length,
+    totalMessageCount: entries.reduce((sum, e) => sum + e.messages.length, 0),
+    conversations: entries.map((entry) => ({
+      kind: entry.kind,
+      title: entry.title,
+      messageCount: entry.messages.length,
+      messages: entry.messages.map((msg) => ({
+        id: msg.id,
+        type: msg.type,
+        author:
+          msg.sender === 'system'
+            ? 'Sistem'
+            : msg.sender === 'me'
+              ? myLabel
+              : msg.authorName || entry.title,
+        sender: msg.sender,
+        text: msg.text ?? null,
+        summary: formatMessageExportBody(msg),
+        time: msg.time,
+        createdAtMs: msg.createdAtMs ?? null,
+        edited: Boolean(msg.edited),
+        quote: msg.quote ?? null,
+        reactions: msg.reactions ?? null,
+      })),
+    })),
+  };
+  return JSON.stringify(payload, null, 2);
+}
+

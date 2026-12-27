@@ -405,4 +405,39 @@ export function isQuietHoursActive(
   return nowMin >= startMin || nowMin < endMin;
 }
 
+/**
+ * Checks whether an individual story item has been seen locally or recorded in Firestore viewerIds.
+ * Ignores legacy user-level `story-*` keys so newly posted stories always display an unseen ring.
+ */
+export function isStoryItemSeen(
+  item: { id: string; viewerIds?: string[] },
+  seenIds: string[],
+  currentUid?: string | null
+): boolean {
+  if (!item.id) return true;
+  if (seenIds.includes(item.id)) return true;
+  if (currentUid && Array.isArray(item.viewerIds) && item.viewerIds.includes(currentUid)) {
+    return true;
+  }
+  return false;
+}
+
+export function hasUnseenStoryItems(
+  items: { id: string; viewerIds?: string[] }[],
+  seenIds: string[],
+  currentUid?: string | null
+): boolean {
+  return items.some((item) => !isStoryItemSeen(item, seenIds, currentUid));
+}
+
+export function getFirstUnseenStoryIndex(
+  items: { id: string; viewerIds?: string[] }[],
+  seenIds: string[],
+  currentUid?: string | null
+): number {
+  const idx = items.findIndex((item) => !isStoryItemSeen(item, seenIds, currentUid));
+  return idx >= 0 ? idx : 0;
+}
+
+
 

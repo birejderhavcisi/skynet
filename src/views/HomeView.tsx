@@ -20,6 +20,11 @@ import { Header } from '../components/Header';
 import { HighlightText } from '../components/HighlightText';
 import type { CloudDirectoryUser } from '../components/modals/NewChatModal';
 import { RoomIcon, SafeImage } from '../components/SkyNetLogo';
+import {
+  getFirstUnseenStoryIndex,
+  hasUnseenStoryItems,
+  isStoryItemSeen,
+} from '../utils/chatLogic';
 
 interface HomeViewProps {
   profile: ProfileState;
@@ -35,7 +40,7 @@ interface HomeViewProps {
   onClearAllNotifications?: () => void;
   onOpenNotification?: (item: AppNotification) => void;
   onNavigate: (route: RouteName, targetId?: string) => void;
-  onOpenStory: (index: number) => void;
+  onOpenStory: (index: number, itemIndex?: number) => void;
   onOpenStoryCreator: () => void;
   onOpenCreateRoom: () => void;
   onOpenNewChat: () => void;
@@ -101,7 +106,22 @@ export function HomeView({
 
   const q = query.trim().toLowerCase();
   const selfStoryIndex = stories.findIndex((s) => s.isSelf);
+  const selfStory = selfStoryIndex !== -1 ? stories[selfStoryIndex] : null;
   const hasSelfStory = selfStoryIndex !== -1;
+  const selfStoryItems = selfStory?.items ?? [];
+  const hasSelfUnseen = hasSelfStory
+    ? hasUnseenStoryItems(selfStoryItems, seenStoryIds, currentUid)
+    : false;
+  const selfFirstUnseenIdx = hasSelfStory
+    ? getFirstUnseenStoryIndex(selfStoryItems, seenStoryIds, currentUid)
+    : 0;
+  const hasSelfCloseFriends = Boolean(
+    hasSelfUnseen
+      ? selfStoryItems.some(
+          (it) => it.audience === 'close_friends' && !isStoryItemSeen(it, seenStoryIds, currentUid)
+        )
+      : selfStoryItems.some((it) => it.audience === 'close_friends')
+  );
 
   const visibleRooms = [...rooms]
     .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)))
@@ -241,15 +261,28 @@ export function HomeView({
                 <button
                   type="button"
                   onClick={() => {
-                    if (hasSelfStory) onOpenStory(selfStoryIndex);
+                    if (hasSelfStory) onOpenStory(selfStoryIndex, selfFirstUnseenIdx);
                     else onOpenStoryCreator();
                   }}
+                  aria-label={
+                    hasSelfStory
+                      ? hasSelfUnseen
+                        ? 'Hikayen (yeni)'
+                        : 'Hikayen (görüldü)'
+                      : 'Hikaye ekle'
+                  }
                   className="relative w-14 h-14 transition-transform hover:scale-105 active:scale-95 cursor-pointer"
                 >
                   <span
                     className={`block w-full h-full rounded-full p-[2.5px] transition-all ${
                       hasSelfStory
-                        ? 'bg-gradient-to-tr from-[#7A0033] via-primary to-[#FF66A3] shadow-[0_0_12px_rgba(255,0,102,0.32)]'
+                        ? hasSelfUnseen
+                          ? hasSelfCloseFriends
+                            ? 'bg-gradient-to-tr from-emerald-600 via-emerald-400 to-lime-300 shadow-[0_0_12px_rgba(52,211,153,0.38)]'
+                            : 'bg-gradient-to-tr from-[#7A0033] via-primary to-[#FF66A3] shadow-[0_0_12px_rgba(255,0,102,0.32)]'
+                          : hasSelfCloseFriends
+                            ? 'bg-gradient-to-tr from-emerald-900/70 via-emerald-600/45 to-lime-400/35'
+                            : 'bg-gradient-to-tr from-[#7A0033]/60 via-primary/40 to-[#FF66A3]/30'
                         : 'bg-outline-variant'
                     }`}
                   >
@@ -273,7 +306,11 @@ export function HomeView({
                 </button>
                 <span
                   className={`text-[12px] ${
-                    hasSelfStory ? 'text-white' : 'text-on-surface-variant'
+                    hasSelfStory
+                      ? hasSelfUnseen
+                        ? 'text-white font-medium'
+                        : 'text-white/70'
+                      : 'text-on-surface-variant'
                   }`}
                 >
                   Hikayen
@@ -283,13 +320,15 @@ export function HomeView({
               {/* Friend Stories */}
               {displayStories.map((story) => {
                 const actualIndex = stories.findIndex((s) => s.id === story.id);
-                const seen = seenStoryIds.includes(story.id);
+                const hasUnseen = hasUnseenStoryItems(story.items, seenStoryIds, currentUid);
+                const seen = !hasUnseen;
+                const firstUnseenIdx = getFirstUnseenStoryIndex(story.items, seenStoryIds, currentUid);
                 const isCloseFriends = story.items.some((it) => it.audience === 'close_friends');
                 return (
                   <button
                     key={story.id}
                     type="button"
-                    onClick={() => onOpenStory(actualIndex)}
+                    onClick={() => onOpenStory(actualIndex, firstUnseenIdx)}
                     className="flex flex-col items-center gap-1.5 shrink-0 transition-transform hover:scale-105 active:scale-95 cursor-pointer"
                   >
                     <span

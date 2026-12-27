@@ -57,12 +57,6 @@ import {
   isSameCalendarDay,
 } from '../utils/chatLogic';
 import {
-  downloadTextFile,
-  formatChatAsJson,
-  formatChatAsTxt,
-  sanitizeExportFilename,
-} from '../utils/exportChat';
-import {
   MAX_DOC_BYTES,
   MAX_DOC_DATA_CHARS,
   downloadDocument,
@@ -103,6 +97,8 @@ interface ActiveChatViewProps {
   chatWallpaperClass?: string;
   onDraftChange?: (key: string, value: string) => void;
   initialUnreadCount?: number;
+  currentHandle?: string;
+  onMentionClick?: (handle: string) => void;
 }
 
 function nowTime() {
@@ -149,6 +145,8 @@ export function ActiveChatView({
   chatWallpaperClass = 'chat-wallpaper-night',
   onDraftChange,
   initialUnreadCount = 0,
+  currentHandle,
+  onMentionClick,
 }: ActiveChatViewProps) {
   const draftKey = `dm:${chat.id}`;
   const capturedUnreadRef = useRef<number>(initialUnreadCount);
@@ -721,34 +719,6 @@ export function ActiveChatView({
                     role="menuitem"
                     onClick={() => {
                       setHeaderMenuOpen(false);
-                      const base = sanitizeExportFilename(chat.name);
-                      downloadTextFile(`${base}.txt`, formatChatAsTxt(chat.name, messages), 'text/plain');
-                      onShowToast('Sohbet TXT olarak indirildi');
-                    }}
-                    className="flex items-center gap-2.5 px-3 py-2.5 rounded-[14px] text-[13px] text-white hover:bg-surface-container-high text-left cursor-pointer"
-                  >
-                    <Download className="w-4 h-4 text-on-surface-variant" />
-                    <span>Dışa Aktar (TXT)</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setHeaderMenuOpen(false);
-                      const base = sanitizeExportFilename(chat.name);
-                      downloadTextFile(`${base}.json`, formatChatAsJson(chat.name, messages), 'application/json');
-                      onShowToast('Sohbet JSON olarak indirildi');
-                    }}
-                    className="flex items-center gap-2.5 px-3 py-2.5 rounded-[14px] text-[13px] text-white hover:bg-surface-container-high text-left cursor-pointer"
-                  >
-                    <FileText className="w-4 h-4 text-on-surface-variant" />
-                    <span>Dışa Aktar (JSON)</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setHeaderMenuOpen(false);
                       onNavigate('contact-profile', chat.contactSlug);
                     }}
                     className="flex items-center gap-2.5 px-3 py-2.5 rounded-[14px] text-[13px] text-white hover:bg-surface-container-high text-left cursor-pointer"
@@ -1083,7 +1053,14 @@ export function ActiveChatView({
                                 : 'bg-surface-container border-outline-variant text-white'
                             }`}
                           >
-                            <RichMessageText text={msg.text} query={searchQuery} isMe={isMe} />
+                            <RichMessageText
+                              text={msg.text}
+                              query={searchQuery}
+                              isMe={isMe}
+                              enableMentions
+                              myHandle={currentHandle}
+                              onMentionClick={onMentionClick}
+                            />
                           </p>
                         )}
                       </div>
@@ -1110,7 +1087,14 @@ export function ActiveChatView({
                         </button>
                         {msg.text && (
                           <p className="px-3.5 py-2 text-[13px] leading-[19px] text-white whitespace-pre-wrap break-words">
-                            <RichMessageText text={msg.text} query={searchQuery} isMe={isMe} />
+                            <RichMessageText
+                              text={msg.text}
+                              query={searchQuery}
+                              isMe={isMe}
+                              enableMentions
+                              myHandle={currentHandle}
+                              onMentionClick={onMentionClick}
+                            />
                           </p>
                         )}
                       </div>
@@ -1260,6 +1244,9 @@ export function ActiveChatView({
                               text={msg.text || ''}
                               query={searchQuery}
                               isMe={isMe}
+                              enableMentions
+                              myHandle={currentHandle}
+                              onMentionClick={onMentionClick}
                             />
                           </p>
                         )}

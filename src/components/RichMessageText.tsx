@@ -8,6 +8,7 @@ interface RichMessageTextProps {
   isMe?: boolean;
   enableMentions?: boolean;
   myHandle?: string;
+  onMentionClick?: (handle: string) => void;
 }
 
 function renderPlainWithMentions(
@@ -16,7 +17,8 @@ function renderPlainWithMentions(
   enableMentions: boolean,
   myHandle: string | undefined,
   isMe: boolean,
-  keyPrefix: string
+  keyPrefix: string,
+  onMentionClick?: (handle: string) => void
 ) {
   if (!enableMentions) {
     return <HighlightText key={keyPrefix} text={text} query={query} />;
@@ -26,16 +28,34 @@ function renderPlainWithMentions(
   return parts.map((part, idx) => {
     if (part.startsWith('@') && part.length >= 3) {
       const isMeMention = Boolean(normalizedMy && part.toLowerCase() === normalizedMy);
+      const badgeClass = `rounded px-1 font-semibold inline ${
+        isMeMention
+          ? 'bg-highlight-yellow/25 text-highlight-yellow'
+          : isMe
+            ? 'bg-white/20 text-white'
+            : 'bg-primary/20 text-primary'
+      }`;
+      if (onMentionClick) {
+        return (
+          <button
+            key={`${keyPrefix}-m-${idx}`}
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onMentionClick(part);
+            }}
+            onMouseDown={(e) => e.stopPropagation()}
+            onTouchStart={(e) => e.stopPropagation()}
+            className={`${badgeClass} hover:underline underline-offset-2 cursor-pointer`}
+          >
+            {part}
+          </button>
+        );
+      }
       return (
         <span
           key={`${keyPrefix}-m-${idx}`}
-          className={`rounded px-1 font-semibold ${
-            isMeMention
-              ? 'bg-highlight-yellow/25 text-highlight-yellow'
-              : isMe
-                ? 'bg-white/20 text-white'
-                : 'bg-primary/20 text-primary'
-          }`}
+          className={badgeClass}
         >
           {part}
         </span>
@@ -51,6 +71,7 @@ export const RichMessageText: React.FC<RichMessageTextProps> = ({
   isMe = false,
   enableMentions = false,
   myHandle,
+  onMentionClick,
 }) => {
   if (!text) return null;
 
@@ -86,7 +107,8 @@ export const RichMessageText: React.FC<RichMessageTextProps> = ({
               enableMentions,
               myHandle,
               isMe,
-              `seg-${idx}`
+              `seg-${idx}`,
+              onMentionClick
             )}
           </React.Fragment>
         );

@@ -493,6 +493,9 @@ service cloud.firestore {
           || ('memberIds' in get(/databases/$(database)/documents/rooms/$(roomId)).data
               && get(/databases/$(database)/documents/rooms/$(roomId)).data.memberIds is list
               && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberIds)
+          || ('moderatorIds' in get(/databases/$(database)/documents/rooms/$(roomId)).data
+              && get(/databases/$(database)/documents/rooms/$(roomId)).data.moderatorIds is list
+              && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.moderatorIds)
           || exists(/databases/$(database)/documents/rooms/$(roomId)/members/$(request.auth.uid))
         );
     }
@@ -664,12 +667,14 @@ service cloud.firestore {
         existing().privacy == 'public'
         || existing().ownerId == request.auth.uid
         || ('memberIds' in existing() && existing().memberIds is list && request.auth.uid in existing().memberIds)
+        || ('moderatorIds' in existing() && existing().moderatorIds is list && request.auth.uid in existing().moderatorIds)
         || exists(/databases/$(database)/documents/rooms/$(roomId)/members/$(request.auth.uid))
       );
       allow list: if isSignedIn() && (
         existing().privacy == 'public'
         || existing().ownerId == request.auth.uid
         || ('memberIds' in existing() && existing().memberIds is list && request.auth.uid in existing().memberIds)
+        || ('moderatorIds' in existing() && existing().moderatorIds is list && request.auth.uid in existing().moderatorIds)
       );
       allow create: if isVerified()
         && isValidId(roomId)
