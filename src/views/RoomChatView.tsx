@@ -51,23 +51,30 @@ import type {
   PinnedMessageSummary,
   Room,
   RoomIconKey,
+  RoomJoinRequest,
+  RoomMemberRead,
   RoomModLog,
   RouteName,
 } from '../types';
 import type { CloudDirectoryUser } from '../components/modals/NewChatModal';
 import { EmojiPickerPopover } from '../components/EmojiPickerPopover';
 import { HighlightText } from '../components/HighlightText';
+import { LinkPreviewCard } from '../components/LinkPreviewCard';
 import { MediaAlbumBubble } from '../components/MediaAlbumBubble';
 import { RichMessageText } from '../components/RichMessageText';
+import { SwipeToReplyBubble } from '../components/SwipeToReplyBubble';
 import { DeleteConfirmModal, MessageActionSheet } from '../components/MessageActionSheet';
 import { InviteMembersModal } from '../components/modals/InviteMembersModal';
 import { ImageCaptionModal } from '../components/modals/ImageCaptionModal';
+import { ReactionDetailsModal } from '../components/modals/ReactionDetailsModal';
+import { RoomReadersModal } from '../components/modals/RoomReadersModal';
 import { SharedMediaModal } from '../components/modals/SharedMediaModal';
 import { RoomIcon, SafeImage } from '../components/SkyNetLogo';
 import { VoiceMessagePlayer } from '../components/VoiceMessagePlayer';
 import {
   buildLocationMapUrl,
   getMessageDateLabel,
+  getRoomMessageReaders,
   isPeerBlocked,
   isSameCalendarDay,
 } from '../utils/chatLogic';
@@ -134,6 +141,7 @@ interface RoomChatViewProps {
       description?: string;
       icon?: RoomIconKey;
       privacy?: 'public' | 'private';
+      requireApproval?: boolean;
       rules?: string;
       announcement?: string;
       slowModeSeconds?: number;
@@ -177,6 +185,10 @@ interface RoomChatViewProps {
   onUnbanMember?: (roomId: string, memberUid: string) => void;
   onToggleMuteMember?: (roomId: string, memberUid: string) => void;
   modLogs?: RoomModLog[];
+  roomMembers?: RoomMemberRead[];
+  joinRequests?: RoomJoinRequest[];
+  onApproveJoinRequest?: (req: RoomJoinRequest) => void;
+  onRejectJoinRequest?: (reqUid: string) => void;
 }
 
 function nowTime() {
@@ -240,6 +252,10 @@ export function RoomChatView({
   onUnbanMember,
   onToggleMuteMember,
   modLogs = [],
+  roomMembers = [],
+  joinRequests = [],
+  onApproveJoinRequest,
+  onRejectJoinRequest,
 }: RoomChatViewProps) {
   const draftKey = `room:${room.id}`;
   const capturedUnreadRef = useRef<number>(initialUnreadCount);
@@ -263,6 +279,7 @@ export function RoomChatView({
   const [draftDesc, setDraftDesc] = useState(room.description);
   const [draftIcon, setDraftIcon] = useState<RoomIconKey>(room.icon);
   const [draftPrivacy, setDraftPrivacy] = useState<'public' | 'private'>(room.privacy);
+  const [draftRequireApproval, setDraftRequireApproval] = useState<boolean>(Boolean(room.requireApproval));
   const [draftRules, setDraftRules] = useState(room.rules ?? '');
   const [draftAnnouncement, setDraftAnnouncement] = useState(room.announcement ?? '');
   const [draftSlowMode, setDraftSlowMode] = useState<number>(room.slowModeSeconds ?? 0);
@@ -273,6 +290,8 @@ export function RoomChatView({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
   const [menuMessage, setMenuMessage] = useState<ChatMessage | null>(null);
+  const [reactionDetailMessage, setReactionDetailMessage] = useState<ChatMessage | null>(null);
+  const [readersModalMessage, setReadersModalMessage] = useState<ChatMessage | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ChatMessage | null>(null);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [previewImage, setPreviewImage] = useState<{ url: string; label: string } | null>(null);
@@ -281,6 +300,7 @@ export function RoomChatView({
   const [showScrollDown, setShowScrollDown] = useState(false);
   const [unreadBelowCount, setUnreadBelowCount] = useState(0);
   const [modLogsOpen, setModLogsOpen] = useState(false);
+  const [joinRequestsOpen, setJoinRequestsOpen] = useState(true);
 
   useEffect(() => {
     capturedUnreadRef.current = initialUnreadCount;
@@ -307,6 +327,7 @@ export function RoomChatView({
     setDraftDesc(room.description);
     setDraftIcon(room.icon);
     setDraftPrivacy(room.privacy);
+    setDraftRequireApproval(Boolean(room.requireApproval));
     setDraftRules(room.rules ?? '');
     setDraftAnnouncement(room.announcement ?? '');
     setDraftSlowMode(room.slowModeSeconds ?? 0);
@@ -316,6 +337,7 @@ export function RoomChatView({
     room.description,
     room.icon,
     room.privacy,
+    room.requireApproval,
     room.rules,
     room.announcement,
     room.slowModeSeconds,
@@ -1297,6 +1319,16 @@ export function RoomChatView({
               return (
                 <div key={msg.id} className="flex flex-col gap-2">
                   {dividers}
+                  <SwipeToReplyBubble
+                    disabled={editingId === msg.id}
+                    onReply={() =>
+                      setQuote({
+                        messageId: msg.id,
+                        author: isMe ? 'Sen' : msg.authorName || 'Üye',
+                        text: getMessagePreview(msg),
+                      })
+                    }
+                  >
                   <div
                     id={`room-msg-${msg.id}`}
                   onContextMenu={(e) => {
@@ -1536,16 +1568,19 @@ export function RoomChatView({
                           </button>
                         </form>
                       ) : (
-                        <p className="text-[14px] leading-[20px] whitespace-pre-wrap break-words">
-                          <RichMessageText
-                            text={msg.text || ''}
-                            query={searchQuery}
-                            isMe={isMe}
-                            enableMentions
-                            myHandle={currentHandle}
-                            onMentionClick={handleMentionClick}
-                          />
-                        </p>
+                        <>
+                          <p className="text-[14px] leading-[20px] whitespace-pre-wrap break-words">
+                            <RichMessageText
+                              text={msg.text || ''}
+                              query={searchQuery}
+                              isMe={isMe}
+                              enableMentions
+                              myHandle={currentHandle}
+                              onMentionClick={handleMentionClick}
+                            />
+                          </p>
+                          <LinkPreviewCard text={msg.text} isMe={isMe} />
+                        </>
                       )}
                     </div>
 
@@ -1576,7 +1611,7 @@ export function RoomChatView({
                               <button
                                 key={emoji}
                                 type="button"
-                                onClick={() => onToggleEmojiReaction?.(room.id, msg.id, emoji)}
+                                onClick={() => setReactionDetailMessage(msg)}
                                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[12px] border transition-colors cursor-pointer ${
                                   mine
                                     ? 'bg-primary/20 border-primary text-white'
@@ -1612,14 +1647,38 @@ export function RoomChatView({
                           className="w-3.5 h-3.5 text-on-surface-variant"
                           aria-label="Gönderiliyor"
                         />
-                      ) : (
-                        <CheckCheck
-                          className="w-4 h-4 text-on-surface-variant"
-                          aria-label="İletildi"
-                        />
-                      ))}
+                      ) : (() => {
+                        const readers = getRoomMessageReaders(
+                          roomMembers,
+                          msg.createdAtMs,
+                          msg.authorSlug || currentUid || undefined
+                        );
+                        return (
+                          <button
+                            type="button"
+                            data-no-swipe="true"
+                            onClick={() => setReadersModalMessage(msg)}
+                            aria-label={
+                              readers.length > 0
+                                ? `${readers.length} kişi okudu`
+                                : 'Okuyanları gör'
+                            }
+                            className={`inline-flex items-center gap-1 transition-colors hover:underline cursor-pointer ${
+                              readers.length > 0 ? 'text-primary' : 'text-on-surface-variant'
+                            }`}
+                          >
+                            <CheckCheck className="w-4 h-4 shrink-0" />
+                            {readers.length > 0 && (
+                              <span className="tabular-nums text-[11px]">
+                                {readers.length} kişi okudu
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })())}
                   </div>
                 </div>
+                </SwipeToReplyBubble>
                 </div>
               );
             });
@@ -2207,7 +2266,12 @@ export function RoomChatView({
                         rules: draftRules.trim(),
                         announcement: draftAnnouncement.trim(),
                         slowModeSeconds: draftSlowMode,
-                        ...(resolvedIsOwner ? { privacy: draftPrivacy } : {}),
+                        ...(resolvedIsOwner
+                          ? {
+                              privacy: draftPrivacy,
+                              requireApproval: draftPrivacy === 'private' ? draftRequireApproval : false,
+                            }
+                          : {}),
                       });
                       setEditingRoom(false);
                     }}
@@ -2291,21 +2355,50 @@ export function RoomChatView({
                       ))}
                     </div>
                     {resolvedIsOwner && (
-                      <div className="grid grid-cols-2 gap-2">
-                        {(['public', 'private'] as const).map((p) => (
+                      <div className="flex flex-col gap-2">
+                        <div className="grid grid-cols-2 gap-2">
+                          {(['public', 'private'] as const).map((p) => (
+                            <button
+                              key={p}
+                              type="button"
+                              onClick={() => setDraftPrivacy(p)}
+                              className={`py-2 rounded-full text-[12px] font-medium border cursor-pointer ${
+                                draftPrivacy === p
+                                  ? 'bg-primary/20 border-primary text-white'
+                                  : 'bg-background border-outline-variant text-on-surface-variant'
+                              }`}
+                            >
+                              {p === 'public' ? 'Herkese Açık' : 'Özel'}
+                            </button>
+                          ))}
+                        </div>
+                        {draftPrivacy === 'private' && (
                           <button
-                            key={p}
                             type="button"
-                            onClick={() => setDraftPrivacy(p)}
-                            className={`py-2 rounded-full text-[12px] font-medium border cursor-pointer ${
-                              draftPrivacy === p
-                                ? 'bg-primary/20 border-primary text-white'
+                            onClick={() => setDraftRequireApproval((v) => !v)}
+                            className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-[14px] border text-left transition-colors cursor-pointer ${
+                              draftRequireApproval
+                                ? 'bg-primary/15 border-primary/60 text-white'
                                 : 'bg-background border-outline-variant text-on-surface-variant'
                             }`}
                           >
-                            {p === 'public' ? 'Herkese Açık' : 'Özel'}
+                            <div className="min-w-0">
+                              <p className="text-[12px] font-semibold text-white">
+                                Katılım Onayı
+                              </p>
+                              <p className="text-[11px] text-on-surface-variant">
+                                Kod girenler önce onay bekler
+                              </p>
+                            </div>
+                            <span
+                              className={`w-9 h-5 rounded-full p-0.5 transition-colors shrink-0 flex items-center ${
+                                draftRequireApproval ? 'bg-primary justify-end' : 'bg-surface-container-high justify-start'
+                              }`}
+                            >
+                              <span className="w-4 h-4 rounded-full bg-white shadow" />
+                            </span>
                           </button>
-                        ))}
+                        )}
                       </div>
                     )}
                     <button
@@ -2315,6 +2408,90 @@ export function RoomChatView({
                       Değişiklikleri Kaydet
                     </button>
                   </form>
+                )}
+              </div>
+            )}
+
+            {/* Pending Join Requests (Owners & Moderators) */}
+            {canManageRoom && (joinRequests.length > 0 || room.requireApproval) && (
+              <div className="rounded-[18px] bg-surface-container border border-outline-variant overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setJoinRequestsOpen((v) => !v)}
+                  className="w-full flex items-center justify-between p-3.5 text-left hover:bg-surface-container-high/50 transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-2.5 text-[13px] font-medium text-white">
+                    <UserPlus className="w-4 h-4 text-primary shrink-0" />
+                    <span>Katılım İstekleri</span>
+                    <span
+                      className={`text-[11px] tabular-nums font-semibold ${
+                        joinRequests.length > 0 ? 'text-primary' : 'text-on-surface-variant'
+                      }`}
+                    >
+                      ({joinRequests.length})
+                    </span>
+                  </span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-on-surface-variant transition-transform duration-200 ${
+                      joinRequestsOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+                {joinRequestsOpen && (
+                  <div className="px-3.5 pb-3.5 flex flex-col gap-2 border-t border-outline-variant pt-3">
+                    {joinRequests.length === 0 ? (
+                      <p className="text-[12px] text-on-surface-variant text-center py-2">
+                        Bekleyen katılım isteği yok.
+                      </p>
+                    ) : (
+                      joinRequests.map((req) => (
+                        <div
+                          key={req.uid}
+                          className="flex items-center gap-2.5 p-2 rounded-[14px] bg-background border border-outline-variant"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setInfoOpen(false);
+                              onNavigate('contact-profile', req.uid);
+                            }}
+                            className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+                          >
+                            <SafeImage
+                              src={req.avatar}
+                              alt={req.name}
+                              fallbackLabel={req.name}
+                              className="w-8 h-8 rounded-full object-cover shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <p className="text-[12px] font-semibold text-white truncate">
+                                {req.name}
+                              </p>
+                              <p className="text-[11px] text-on-surface-variant truncate">
+                                {req.handle}
+                              </p>
+                            </div>
+                          </button>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => onApproveJoinRequest?.(req)}
+                              className="px-2.5 py-1 rounded-full bg-primary hover:bg-primary-hover text-white text-[11px] font-semibold cursor-pointer"
+                            >
+                              Kabul Et
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onRejectJoinRequest?.(req.uid)}
+                              className="px-2.5 py-1 rounded-full bg-surface-container border border-outline-variant hover:border-primary text-on-surface-variant hover:text-white text-[11px] font-medium cursor-pointer"
+                            >
+                              Reddet
+                            </button>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
                 )}
               </div>
             )}
@@ -2863,7 +3040,42 @@ export function RoomChatView({
             setEditingId(menuMessage.id);
             setEditingText(menuMessage.text || '');
           }}
+          onViewReactions={() => setReactionDetailMessage(menuMessage)}
           onRequestDelete={() => setDeleteTarget(menuMessage)}
+        />
+      )}
+
+      {/* Reaction Details Modal */}
+      {reactionDetailMessage && (
+        <ReactionDetailsModal
+          message={
+            messages.find((m) => m.id === reactionDetailMessage.id) ||
+            reactionDetailMessage
+          }
+          users={cloudUsers}
+          currentUid={currentUid}
+          currentName={currentUser?.name || 'Sen'}
+          currentAvatar={currentUser?.avatar || ''}
+          onToggleReaction={(emoji) =>
+            onToggleEmojiReaction?.(room.id, reactionDetailMessage.id, emoji)
+          }
+          onOpenProfile={(uid) => onNavigate('contact-profile', uid)}
+          onClose={() => setReactionDetailMessage(null)}
+        />
+      )}
+
+      {/* Room Message Readers Modal */}
+      {readersModalMessage && (
+        <RoomReadersModal
+          readers={getRoomMessageReaders(
+            roomMembers,
+            readersModalMessage.createdAtMs ?? 0,
+            readersModalMessage.authorSlug || currentUid || undefined
+          )}
+          totalMembers={Math.max(roomMembers.length, room.memberIds?.length ?? room.activeCount)}
+          messagePreview={getMessagePreview(readersModalMessage)}
+          onOpenProfile={(uid) => onNavigate('contact-profile', uid)}
+          onClose={() => setReadersModalMessage(null)}
         />
       )}
 

@@ -17,6 +17,8 @@ import type {
   ProfileState,
   Room,
   RoomIconKey,
+  RoomJoinRequest,
+  RoomMemberRead,
   RoomModLog,
   RouteName,
   SavedItem,
@@ -52,6 +54,7 @@ import {
   TYPING_TTL_MS,
   addRoomModLogDoc,
   addSavedItemDoc,
+  approveRoomJoinRequestDoc,
   banMemberFromRoomDoc,
   checkUserDocExists,
   clearAllNotificationsDoc,
@@ -85,6 +88,7 @@ import {
   markAllNotificationsReadDoc,
   markDmReadDoc,
   markNotificationReadDoc,
+  markRoomReadDoc,
   markStoryViewedDoc,
   pinDmMessageDoc,
   pinRoomMessageDoc,
@@ -93,6 +97,7 @@ import {
   reactRoomMessageDoc,
   reactStoryDoc,
   regenerateRoomInviteCodeDoc,
+  rejectRoomJoinRequestDoc,
   removeMemberFromRoomDoc,
   saveUserPublicPatch,
   saveUserSettingsPatch,
@@ -102,6 +107,7 @@ import {
   setDmTypingStatus,
   setRoomTypingStatus,
   setUserBlockDoc,
+  submitRoomJoinRequestDoc,
   subscribeBlockedByMe,
   subscribeDeviceSessions,
   subscribeDmMessages,
@@ -114,6 +120,8 @@ import {
   subscribePublicStories,
   subscribePublicUsersPresence,
   subscribeRoomDoc,
+  subscribeRoomJoinRequests,
+  subscribeRoomMembers,
   subscribeRoomMessages,
   subscribeRoomModLogs,
   subscribeRoomTyping,
@@ -288,6 +296,9 @@ export default function App() {
   const [archivedStories, setArchivedStories] = useState<StoryItem[]>([]);
   const [contactHighlights, setContactHighlights] = useState<StoryItem[]>([]);
   const [roomModLogs, setRoomModLogs] = useState<RoomModLog[]>([]);
+  const [roomMembers, setRoomMembers] = useState<RoomMemberRead[]>([]);
+  const [roomJoinRequests, setRoomJoinRequests] = useState<RoomJoinRequest[]>([]);
+  const lastRoomReadKeyRef = useRef<string>('');
   const [customStoryViewer, setCustomStoryViewer] = useState<{
     stories: StoryUser[];
     initialUserIndex: number;
@@ -464,6 +475,9 @@ export default function App() {
       setArchivedStories([]);
       setContactHighlights([]);
       setRoomModLogs([]);
+      setRoomMembers([]);
+      setRoomJoinRequests([]);
+      lastRoomReadKeyRef.current = '';
       setCustomStoryViewer(null);
       setGlobalSearchOpen(false);
       setIncomingCall(null);
@@ -1965,6 +1979,36 @@ export default function App() {
         showToast('Davet kodu geçersiz.');
         return;
       }
+      if (
+        targetRoom &&
+        user &&
+        targetRoom.privacy === 'private' &&
+        targetRoom.requireApproval &&
+        targetRoom.ownerId !== user.uid &&
+        !targetRoom.memberIds?.includes(user.uid)
+      ) {
+        void submitRoomJoinRequestDoc(user, profile, roomId, roomCode)
+          .then(() => {
+            if (targetRoom.ownerId && targetRoom.ownerId !== user.uid) {
+              void createNotificationDoc(targetRoom.ownerId, {
+                id: `join-req-${roomId}-${user.uid}-${Date.now()}`,
+                fromUid: user.uid,
+                title: `${profile.name || profile.handle} · ${targetRoom.tag} katılım isteği gönderdi`,
+                type: 'invite',
+                avatar: profile.avatar || '',
+                targetRoute: 'room-thread',
+                targetId: roomId,
+              }).catch(() => {});
+            }
+            showToast('Katılım isteğin gönderildi. Oda yöneticisinin onayı bekleniyor.');
+            goBack('rooms');
+          })
+          .catch((err) => {
+            console.error('Room join request error:', err);
+            showToast('Katılım isteği gönderilemedi.');
+          });
+        return;
+      }
       if (targetRoom && user) {
         const optimisticRoom: Room = {
           ...targetRoom,
@@ -1988,7 +2032,7 @@ export default function App() {
           });
       }
     },
-    [rooms, user, profile, navigate, upsertRoomInLists, showToast]
+    [rooms, user, profile, navigate, goBack, upsertRoomInLists, showToast]
   );
 
   const handleJoinRoomByCode = useCallback(
@@ -1997,7 +2041,15 @@ export default function App() {
         throw new Error('Önce doğrulanmış hesabınla giriş yap.');
       }
       try {
-        const { roomId, roomTag, room } = await joinRoomByInviteCode(user, profile, rawCode);
+        const { roomId, roomTag, room, pendingApproval } = await joinRoomByInviteCode(
+          user,
+          profile,
+          rawCode
+        );
+        if (pendingApproval) {
+          showToast('Katılım isteğin gönderildi. Oda yöneticisinin onayı bekleniyor.');
+          return;
+        }
         const joinedRoom = room ?? (await fetchRoomById(roomId, user.uid));
         if (joinedRoom) {
           const normalized: Room = {
@@ -2031,6 +2083,7 @@ export default function App() {
         description?: string;
         icon?: RoomIconKey;
         privacy?: 'public' | 'private';
+        requireApproval?: boolean;
         rules?: string;
         announcement?: string;
         slowModeSeconds?: number;
@@ -2062,6 +2115,12 @@ export default function App() {
           if (patch.tag && patch.tag !== existingRoom.tag) changedFields.push('ad');
           if (patch.description !== undefined && patch.description !== existingRoom.description) changedFields.push('açıklama');
           if (patch.privacy && patch.privacy !== existingRoom.privacy) changedFields.push('gizlilik');
+          if (
+            patch.requireApproval !== undefined &&
+            patch.requireApproval !== Boolean(existingRoom.requireApproval)
+          ) {
+            changedFields.push('katılım onayı');
+          }
           if (patch.rules !== undefined && patch.rules !== existingRoom.rules) changedFields.push('kurallar');
           if (patch.announcement !== undefined && patch.announcement !== existingRoom.announcement) changedFields.push('duyuru');
           if (patch.slowModeSeconds !== undefined && patch.slowModeSeconds !== existingRoom.slowModeSeconds) changedFields.push('yavaş mod');
@@ -3691,12 +3750,93 @@ export default function App() {
 
   const activeRoomIdForLogs = activeRoom?.id;
   useEffect(() => {
-    if (!authReady || !uid || route !== 'room-thread' || !activeRoomIdForLogs || !canManageActiveRoom) {
-      setRoomModLogs([]);
+    if (!authReady || !uid || route !== 'room-thread' || !activeRoomIdForLogs) {
+      setRoomMembers([]);
       return;
     }
-    return subscribeRoomModLogs(activeRoomIdForLogs, setRoomModLogs);
+    return subscribeRoomMembers(activeRoomIdForLogs, setRoomMembers);
+  }, [authReady, uid, route, activeRoomIdForLogs]);
+
+  const activeRoomLatestMsgMs = useMemo(() => {
+    if (!activeRoomIdForLogs) return 0;
+    const msgs = roomMessages[activeRoomIdForLogs] ?? [];
+    return msgs.length > 0 ? msgs[msgs.length - 1].createdAtMs ?? 0 : 0;
+  }, [activeRoomIdForLogs, roomMessages]);
+
+  useEffect(() => {
+    if (!authReady || !uid || route !== 'room-thread' || !activeRoomIdForLogs) return;
+    if (!activeRoom?.joined) return;
+    const key = `${activeRoomIdForLogs}:${activeRoomLatestMsgMs}`;
+    if (lastRoomReadKeyRef.current === key) return;
+    lastRoomReadKeyRef.current = key;
+    void markRoomReadDoc(activeRoomIdForLogs, uid);
+  }, [authReady, uid, route, activeRoomIdForLogs, activeRoom?.joined, activeRoomLatestMsgMs]);
+
+  useEffect(() => {
+    if (!authReady || !uid || route !== 'room-thread' || !activeRoomIdForLogs || !canManageActiveRoom) {
+      setRoomModLogs([]);
+      setRoomJoinRequests([]);
+      return;
+    }
+    const unsubLogs = subscribeRoomModLogs(activeRoomIdForLogs, setRoomModLogs);
+    const unsubReqs = subscribeRoomJoinRequests(activeRoomIdForLogs, setRoomJoinRequests);
+    return () => {
+      unsubLogs();
+      unsubReqs();
+    };
   }, [authReady, uid, route, activeRoomIdForLogs, canManageActiveRoom]);
+
+  const handleApproveJoinRequest = useCallback(
+    (req: RoomJoinRequest) => {
+      if (!user || !activeRoom) return;
+      void approveRoomJoinRequestDoc(activeRoom, req)
+        .then(() => {
+          void addRoomModLogDoc(activeRoom.id, {
+            actorId: user.uid,
+            actorName: profile.name || 'Yönetici',
+            action: 'Katılım isteği onaylandı',
+            targetName: req.name,
+          });
+          void createNotificationDoc(req.uid, {
+            id: `join-approved-${activeRoom.id}-${req.uid}-${Date.now()}`,
+            fromUid: user.uid,
+            title: `${activeRoom.tag} katılım isteğin onaylandı`,
+            type: 'invite',
+            avatar: profile.avatar || '',
+            targetRoute: 'room-thread',
+            targetId: activeRoom.id,
+          }).catch(() => {});
+          showToast(`${req.name} odaya kabul edildi`);
+        })
+        .catch((err) => {
+          console.error('Approve join request error:', err);
+          showToast('İstek onaylanamadı.');
+        });
+    },
+    [user, activeRoom, profile.name, profile.avatar, showToast]
+  );
+
+  const handleRejectJoinRequest = useCallback(
+    (reqUid: string) => {
+      if (!user || !activeRoom) return;
+      const target = roomJoinRequests.find((r) => r.uid === reqUid);
+      void rejectRoomJoinRequestDoc(activeRoom.id, reqUid)
+        .then(() => {
+          void addRoomModLogDoc(activeRoom.id, {
+            actorId: user.uid,
+            actorName: profile.name || 'Yönetici',
+            action: 'Katılım isteği reddedildi',
+            targetName: target?.name,
+          });
+          showToast('Katılım isteği reddedildi');
+        })
+        .catch((err) => {
+          console.error('Reject join request error:', err);
+          showToast('İstek reddedilemedi.');
+        });
+    },
+    [user, activeRoom, roomJoinRequests, profile.name, showToast]
+  );
 
   const activeContact = useMemo<ContactProfile>(() => {
     const peer = cloudUserMap.get(activeContactSlug);
@@ -4109,6 +4249,10 @@ export default function App() {
             initialUnreadCount={enteredUnreadRef.current.get(`dm:${activeChat.id}`) ?? 0}
             currentHandle={profile.handle}
             onMentionClick={handleOpenMention}
+            cloudUsers={cloudUsers}
+            currentUid={uid}
+            currentName={profile.name || 'Sen'}
+            currentAvatar={profile.avatar || ''}
           />
         );
       }
@@ -4163,6 +4307,10 @@ export default function App() {
             onUnbanMember={handleUnbanRoomMember}
             onToggleMuteMember={handleToggleMuteRoomMember}
             modLogs={roomModLogs}
+            roomMembers={roomMembers}
+            joinRequests={roomJoinRequests}
+            onApproveJoinRequest={handleApproveJoinRequest}
+            onRejectJoinRequest={handleRejectJoinRequest}
             currentUser={
               uid
                 ? {

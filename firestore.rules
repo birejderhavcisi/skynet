@@ -178,7 +178,7 @@ service cloud.firestore {
           'id', 'tag', 'description', 'activeCount', 'icon',
           'category', 'privacy', 'ownerId', 'lastActivity', 'lastSenderId', 'lastMessageAt',
           'inviteCode', 'memberIds', 'moderatorIds', 'bannedIds', 'mutedMemberIds',
-          'rules', 'announcement', 'slowModeSeconds', 'pinnedMessage', 'createdAt', 'updatedAt'
+          'rules', 'announcement', 'slowModeSeconds', 'requireApproval', 'pinnedMessage', 'createdAt', 'updatedAt'
         ])
         && data.id == roomId
         && isValidId(data.id)
@@ -201,6 +201,7 @@ service cloud.firestore {
         && isOptionalString(data, 'rules', 500)
         && isOptionalString(data, 'announcement', 300)
         && (!('slowModeSeconds' in data) || (data.slowModeSeconds is int && data.slowModeSeconds >= 0 && data.slowModeSeconds <= 300))
+        && isOptionalBool(data, 'requireApproval')
         && isOptionalPinnedMessage(data)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -228,14 +229,29 @@ service cloud.firestore {
 
     function isValidRoomMember(data, memberId) {
       return data.keys().hasAll(['uid', 'name', 'handle', 'joinedAt'])
-        && data.keys().hasOnly(['uid', 'name', 'handle', 'avatar', 'inviteCode', 'joinedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'handle', 'avatar', 'inviteCode', 'lastReadAt', 'joinedAt'])
         && data.uid == memberId
         && isValidId(data.uid)
         && isShortString(data.name, 1, 40)
         && isValidHandle(data.handle)
         && isOptionalString(data, 'avatar', 500)
         && isOptionalString(data, 'inviteCode', 16)
+        && (!('lastReadAt' in data) || data.lastReadAt is timestamp)
         && data.joinedAt is timestamp;
+    }
+
+    function isValidRoomJoinRequest(data, reqUid) {
+      return data.keys().hasAll(['uid', 'name', 'handle', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'handle', 'avatar', 'inviteCode', 'status', 'createdAt', 'updatedAt'])
+        && data.uid == reqUid
+        && isValidId(data.uid)
+        && isShortString(data.name, 1, 40)
+        && isValidHandle(data.handle)
+        && isOptionalString(data, 'avatar', 500)
+        && isOptionalString(data, 'inviteCode', 16)
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     function isValidRoomInvite(data, inviteCode) {
@@ -390,6 +406,7 @@ service cloud.firestore {
           'authorId', 'authorName', 'authorHandle', 'authorAvatar',
           'mediaUrl', 'location', 'caption', 'music', 'isPublic',
           'audience', 'allowedViewerIds', 'isHighlight', 'highlightTitle', 'archived',
+          'durationHours', 'expiresAtMs',
           'reactions', 'reactionUsers', 'viewerIds', 'createdAt'
         ])
         && isValidId(data.authorId)
@@ -406,6 +423,8 @@ service cloud.firestore {
         && isOptionalBool(data, 'isHighlight')
         && isOptionalString(data, 'highlightTitle', 40)
         && isOptionalBool(data, 'archived')
+        && (!('durationHours' in data) || (data.durationHours is int && data.durationHours in [6, 12, 24]))
+        && (!('expiresAtMs' in data) || (data.expiresAtMs is int && data.expiresAtMs >= 0))
         && isOptionalMap(data, 'reactions', 20)
         && isOptionalMap(data, 'reactionUsers', 20)
         && (!('viewerIds' in data) || isBoundedStringList(data.viewerIds, 100))
@@ -699,7 +718,7 @@ service cloud.firestore {
           // Tier 1: Room owner can update metadata, rules, announcement, slow mode, moderators, bans/mutes, transfer ownership, and member list
           (existing().ownerId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
             'tag', 'description', 'icon', 'category', 'privacy', 'inviteCode', 'memberIds', 'moderatorIds',
-            'bannedIds', 'mutedMemberIds', 'rules', 'announcement', 'slowModeSeconds', 'ownerId',
+            'bannedIds', 'mutedMemberIds', 'rules', 'announcement', 'slowModeSeconds', 'requireApproval', 'ownerId',
             'activeCount', 'lastActivity', 'lastSenderId', 'lastMessageAt', 'pinnedMessage', 'updatedAt'
           ]))
           ||
@@ -765,36 +784,48 @@ service cloud.firestore {
                   && get(/databases/$(database)/documents/rooms/$(roomId)).data.memberIds is list
                   && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberIds)
               || (get(/databases/$(database)/documents/rooms/$(roomId)).data.privacy == 'private'
+                  && (!('requireApproval' in get(/databases/$(database)/documents/rooms/$(roomId)).data)
+                      || get(/databases/$(database)/documents/rooms/$(roomId)).data.requireApproval != true)
                   && 'inviteCode' in incoming()
                   && 'inviteCode' in get(/databases/$(database)/documents/rooms/$(roomId)).data
                   && get(/databases/$(database)/documents/rooms/$(roomId)).data.inviteCode is string
                   && get(/databases/$(database)/documents/rooms/$(roomId)).data.inviteCode.size() > 0
                   && incoming().inviteCode == get(/databases/$(database)/documents/rooms/$(roomId)).data.inviteCode)
             ))
-            || get(/databases/$(database)/documents/rooms/$(roomId)).data.ownerId == request.auth.uid
+            || canManageRoom(roomId)
           );
         allow update: if isVerified()
           && isValidId(roomId)
           && isValidId(memberId)
           && isValidRoomMember(incoming(), memberId)
           && incoming().uid == existing().uid
-          && incoming().joinedAt == request.time
           && exists(/databases/$(database)/documents/rooms/$(roomId))
           && (
-            (memberId == request.auth.uid && (
-              get(/databases/$(database)/documents/rooms/$(roomId)).data.privacy == 'public'
-              || get(/databases/$(database)/documents/rooms/$(roomId)).data.ownerId == request.auth.uid
-              || ('memberIds' in get(/databases/$(database)/documents/rooms/$(roomId)).data
-                  && get(/databases/$(database)/documents/rooms/$(roomId)).data.memberIds is list
-                  && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberIds)
-              || (get(/databases/$(database)/documents/rooms/$(roomId)).data.privacy == 'private'
-                  && 'inviteCode' in incoming()
-                  && 'inviteCode' in get(/databases/$(database)/documents/rooms/$(roomId)).data
-                  && get(/databases/$(database)/documents/rooms/$(roomId)).data.inviteCode is string
-                  && get(/databases/$(database)/documents/rooms/$(roomId)).data.inviteCode.size() > 0
-                  && incoming().inviteCode == get(/databases/$(database)/documents/rooms/$(roomId)).data.inviteCode)
-            ))
-            || get(/databases/$(database)/documents/rooms/$(roomId)).data.ownerId == request.auth.uid
+            (memberId == request.auth.uid
+              && incoming().joinedAt == existing().joinedAt
+              && incoming().lastReadAt == request.time
+              && incoming().diff(existing()).affectedKeys().hasOnly(['lastReadAt', 'name', 'avatar']))
+            || (
+              incoming().joinedAt == request.time
+              && (
+                (memberId == request.auth.uid && (
+                  get(/databases/$(database)/documents/rooms/$(roomId)).data.privacy == 'public'
+                  || get(/databases/$(database)/documents/rooms/$(roomId)).data.ownerId == request.auth.uid
+                  || ('memberIds' in get(/databases/$(database)/documents/rooms/$(roomId)).data
+                      && get(/databases/$(database)/documents/rooms/$(roomId)).data.memberIds is list
+                      && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberIds)
+                  || (get(/databases/$(database)/documents/rooms/$(roomId)).data.privacy == 'private'
+                      && (!('requireApproval' in get(/databases/$(database)/documents/rooms/$(roomId)).data)
+                          || get(/databases/$(database)/documents/rooms/$(roomId)).data.requireApproval != true)
+                      && 'inviteCode' in incoming()
+                      && 'inviteCode' in get(/databases/$(database)/documents/rooms/$(roomId)).data
+                      && get(/databases/$(database)/documents/rooms/$(roomId)).data.inviteCode is string
+                      && get(/databases/$(database)/documents/rooms/$(roomId)).data.inviteCode.size() > 0
+                      && incoming().inviteCode == get(/databases/$(database)/documents/rooms/$(roomId)).data.inviteCode)
+                ))
+                || canManageRoom(roomId)
+              )
+            )
           );
         allow delete: if isVerified()
           && isValidId(roomId)
@@ -887,6 +918,43 @@ service cloud.firestore {
           && incoming().createdAt == request.time
           && canManageRoom(roomId);
         allow update, delete: if false;
+      }
+
+      match /joinRequests/{reqUid} {
+        allow get: if isSignedIn()
+          && isValidId(roomId)
+          && isValidId(reqUid)
+          && (request.auth.uid == reqUid || canManageRoom(roomId));
+        allow list: if isSignedIn() && isValidId(roomId) && canManageRoom(roomId);
+        allow create: if isVerified()
+          && isValidId(roomId)
+          && isValidId(reqUid)
+          && reqUid == request.auth.uid
+          && isValidRoomJoinRequest(incoming(), reqUid)
+          && incoming().status == 'pending'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/rooms/$(roomId))
+          && isNotBannedFromRoomData(get(/databases/$(database)/documents/rooms/$(roomId)).data);
+        allow update: if isVerified()
+          && isValidId(roomId)
+          && isValidId(reqUid)
+          && isValidRoomJoinRequest(incoming(), reqUid)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (canManageRoom(roomId)
+              && incoming().status in ['approved', 'rejected']
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+            || (reqUid == request.auth.uid
+              && incoming().status == 'pending'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'name', 'handle', 'avatar', 'inviteCode', 'updatedAt']))
+          );
+        allow delete: if isVerified()
+          && isValidId(roomId)
+          && isValidId(reqUid)
+          && (reqUid == request.auth.uid || canManageRoom(roomId));
       }
     }
 

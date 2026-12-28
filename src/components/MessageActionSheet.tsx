@@ -6,6 +6,7 @@ import {
   Pencil,
   Pin,
   PinOff,
+  Smile,
   Star,
   StarOff,
   Trash2,
@@ -29,6 +30,7 @@ interface MessageActionSheetProps {
   onForward?: () => void;
   onCopy?: () => void;
   onEdit?: () => void;
+  onViewReactions?: () => void;
   onRequestDelete?: () => void;
 }
 
@@ -46,6 +48,7 @@ export function MessageActionSheet({
   onForward,
   onCopy,
   onEdit,
+  onViewReactions,
   onRequestDelete,
 }: MessageActionSheetProps) {
   useEffect(() => {
@@ -114,6 +117,21 @@ export function MessageActionSheet({
 
         {/* Action List */}
         <div className="flex flex-col rounded-[20px] bg-surface-container border border-outline-variant divide-y divide-outline-variant overflow-hidden">
+          {onViewReactions &&
+            message.reactionUsers &&
+            Object.values(message.reactionUsers).some((list) => list.length > 0) && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onViewReactions();
+                }}
+                className="flex items-center gap-3 px-4 py-3.5 text-[14px] text-white hover:bg-surface-container-high transition-colors text-left cursor-pointer"
+              >
+                <Smile className="w-4 h-4 text-primary" />
+                <span>Tepkileri Gör</span>
+              </button>
+            )}
           <button
             type="button"
             onClick={() => {

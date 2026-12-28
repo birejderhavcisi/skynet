@@ -19,6 +19,7 @@ export function JoinRoomView({
   onJoin,
 }: JoinRoomViewProps) {
   const isPrivate = room.privacy === 'private';
+  const requiresApproval = isPrivate && Boolean(room.requireApproval);
   const permanentHandle = profile.handle || '@kullanici';
   const [roomCode, setRoomCode] = useState(isPrivate ? '' : room.tag);
   const [codeError, setCodeError] = useState<string | null>(null);
@@ -154,6 +155,14 @@ export function JoinRoomView({
                   Sade ve hızlı bireysel sohbetler
                 </span>
               </li>
+              {requiresApproval && (
+                <li className="flex items-center gap-2.5 text-highlight-yellow">
+                  <Lock className="w-4 h-4 shrink-0" />
+                  <span className="text-[13px]">
+                    Bu oda katılım onayı gerektirir. İsteğin yöneticiye iletilir.
+                  </span>
+                </li>
+              )}
             </ul>
           </div>
 
@@ -161,7 +170,7 @@ export function JoinRoomView({
             type="submit"
             className="w-full py-3.5 rounded-full bg-primary hover:bg-primary-hover text-white font-semibold text-[14px] active:scale-[0.98] transition-all cursor-pointer"
           >
-            Odaya Katıl
+            {requiresApproval ? 'Katılım İsteği Gönder' : 'Odaya Katıl'}
           </button>
         </form>
       </main>

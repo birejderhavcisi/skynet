@@ -60,6 +60,8 @@ export interface StoryItem {
   isHighlight?: boolean;
   highlightTitle?: string;
   archived?: boolean;
+  durationHours?: 6 | 12 | 24;
+  expiresAtMs?: number;
 }
 
 export interface StoryUser {
@@ -111,9 +113,28 @@ export interface Room {
   rules?: string;
   announcement?: string;
   slowModeSeconds?: number;
+  requireApproval?: boolean;
   pinnedMessage?: PinnedMessageSummary | null;
   category: 'popular' | 'interest';
   privacy: 'public' | 'private';
+}
+
+export interface RoomMemberRead {
+  uid: string;
+  name: string;
+  handle: string;
+  avatar: string;
+  lastReadAtMs: number;
+}
+
+export interface RoomJoinRequest {
+  uid: string;
+  name: string;
+  handle: string;
+  avatar: string;
+  status: 'pending' | 'approved' | 'rejected';
+  inviteCode?: string;
+  createdAtMs: number;
 }
 
 export interface RoomModLog {

@@ -36,6 +36,8 @@ import type {
   ProfileState,
   RingtoneId,
   Room,
+  RoomJoinRequest,
+  RoomMemberRead,
   RoomModLog,
   RouteName,
   SavedItem,
@@ -654,6 +656,7 @@ function mapDocToRoom(
     icon: (data.icon as Room['icon']) || 'hash',
     category: data.category === 'interest' ? 'interest' : 'popular',
     privacy: data.privacy === 'private' ? 'private' : 'public',
+    requireApproval: Boolean(data.requireApproval),
     lastActivity: String(data.lastActivity || 'Oda aktif'),
     lastSenderId: typeof data.lastSenderId === 'string' ? data.lastSenderId : undefined,
     lastMessageAtMs,
@@ -1051,7 +1054,7 @@ export async function joinRoomByInviteCode(
   user: User,
   profile: ProfileState,
   rawCode: string
-): Promise<{ roomId: string; roomTag: string; room: Room | null }> {
+): Promise<{ roomId: string; roomTag: string; room: Room | null; pendingApproval?: boolean }> {
   const code = rawCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
   if (code.length < 4 || code.length > 16) {
     throw new Error('Geçerli bir davet kodu gir.');
@@ -1082,6 +1085,7 @@ export async function joinRoomByInviteCode(
   const inviteData = inviteSnap.data() as Record<string, unknown>;
   const roomId = sanitizeId(String(inviteData.roomId || ''));
   const roomTag = String(inviteData.roomTag || `#${roomId}`);
+  const inviteOwnerId = typeof inviteData.ownerId === 'string' ? inviteData.ownerId : '';
 
   // Always send inviteCode so private room rules pass even if privacy was toggled after invite creation.
   const memberPayload: Record<string, unknown> = {
@@ -1096,6 +1100,30 @@ export async function joinRoomByInviteCode(
   try {
     await setDoc(doc(db, 'rooms', roomId, 'members', user.uid), memberPayload);
   } catch (err) {
+    const errCode =
+      err && typeof err === 'object' && 'code' in err
+        ? String((err as { code: unknown }).code)
+        : '';
+    if (errCode === 'permission-denied') {
+      // Private room may require owner/moderator approval — submit a join request cleanly.
+      try {
+        await submitRoomJoinRequestDoc(user, profile, roomId, code);
+        if (inviteOwnerId && inviteOwnerId !== user.uid) {
+          await createNotificationDoc(inviteOwnerId, {
+            id: `join-req-${roomId}-${user.uid}-${Date.now()}`,
+            fromUid: user.uid,
+            title: `${profile.name || profile.handle} · ${roomTag} katılım isteği gönderdi`,
+            type: 'invite',
+            avatar: sanitizeSafeUrl(profile.avatar, ''),
+            targetRoute: 'room-thread',
+            targetId: roomId,
+          }).catch(() => {});
+        }
+        return { roomId, roomTag, room: null, pendingApproval: true };
+      } catch (reqErr) {
+        throw mapJoinError(reqErr);
+      }
+    }
     throw mapJoinError(err);
   }
 
@@ -1207,6 +1235,7 @@ export async function updateRoomDetailsDoc(
     description?: string;
     icon?: Room['icon'];
     privacy?: 'public' | 'private';
+    requireApproval?: boolean;
     rules?: string;
     announcement?: string;
     slowModeSeconds?: number;
@@ -1246,6 +1275,9 @@ export async function updateRoomDetailsDoc(
   }
   if (patch.icon && patch.icon !== room.icon) {
     updateData.icon = patch.icon;
+  }
+  if (isOwner && typeof patch.requireApproval === 'boolean' && patch.requireApproval !== Boolean(room.requireApproval)) {
+    updateData.requireApproval = patch.requireApproval;
   }
   let inviteCodeToSync: string | undefined;
   let nextPrivacy: 'public' | 'private' = room.privacy;
@@ -1729,7 +1761,14 @@ function mapStoryDocs(
     if (!authorId || !media) return;
     const createdAtMs =
       data.createdAt instanceof Timestamp ? data.createdAt.toMillis() : now;
-    if (!isStoryActive(createdAtMs, now)) return;
+    const rawDuration = data.durationHours;
+    const durationHours: StoryItem['durationHours'] =
+      rawDuration === 6 || rawDuration === 12 || rawDuration === 24 ? rawDuration : 24;
+    const expiresAtMs =
+      typeof data.expiresAtMs === 'number' && Number.isFinite(data.expiresAtMs) && data.expiresAtMs > 0
+        ? data.expiresAtMs
+        : undefined;
+    if (!isStoryActive(createdAtMs, now, expiresAtMs)) return;
     const reactionUsers = parseReactionUsers(data.reactionUsers);
     const reactions =
       data.reactions && typeof data.reactions === 'object'
@@ -1751,6 +1790,8 @@ function mapStoryDocs(
       location: typeof data.location === 'string' ? data.location : '',
       caption: typeof data.caption === 'string' ? data.caption : '',
       createdAtMs,
+      durationHours,
+      expiresAtMs,
       reactions,
       reactionUsers,
       viewerIds,
@@ -1889,6 +1930,14 @@ export async function publishStoryDoc(
     throw new Error('Hikaye görseli geçersiz veya boyutu çok büyük.');
   }
   const isCloseFriends = item.audience === 'close_friends';
+  const durationHours: 6 | 12 | 24 =
+    item.durationHours === 6 || item.durationHours === 12 || item.durationHours === 24
+      ? item.durationHours
+      : 24;
+  const expiresAtMs =
+    typeof item.expiresAtMs === 'number' && Number.isFinite(item.expiresAtMs) && item.expiresAtMs > 0
+      ? item.expiresAtMs
+      : Date.now() + durationHours * 60 * 60 * 1000;
   const allowedViewerIds = isCloseFriends
     ? Array.from(new Set([user.uid, ...(profile.closeFriends ?? [])])).slice(0, 100)
     : undefined;
@@ -1903,6 +1952,8 @@ export async function publishStoryDoc(
     music: clampString(item.music, 80),
     isPublic: !isCloseFriends,
     audience: isCloseFriends ? 'close_friends' : 'all',
+    durationHours,
+    expiresAtMs,
     createdAt: serverTimestamp(),
   };
   if (allowedViewerIds) {
@@ -3011,4 +3062,176 @@ export async function fetchRoomMessagesOnce(
     })
     .map((d) => mapDocToChatMessage(d.id, d.data() as Record<string, unknown>, myUid));
 }
+
+export function subscribeRoomMembers(
+  roomId: string,
+  onData: (members: RoomMemberRead[]) => void
+): () => void {
+  const safeRoomId = sanitizeId(roomId);
+  const q = query(collection(db, 'rooms', safeRoomId, 'members'), limit(50));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const members: RoomMemberRead[] = snapshot.docs.map((d) => {
+        const data = d.data({ serverTimestamps: 'estimate' }) as Record<string, unknown>;
+        const lastReadAtMs =
+          data.lastReadAt instanceof Timestamp
+            ? data.lastReadAt.toMillis()
+            : 0;
+        return {
+          uid: String(data.uid || d.id),
+          name: clampString(typeof data.name === 'string' ? data.name : '', 40) || 'Kullanıcı',
+          handle: sanitizeHandle(
+            typeof data.handle === 'string' ? data.handle : undefined,
+            typeof data.name === 'string' ? data.name : 'kullanici'
+          ),
+          avatar: sanitizeSafeUrl(typeof data.avatar === 'string' ? data.avatar : undefined, ''),
+          lastReadAtMs,
+        };
+      });
+      onData(members);
+    },
+    (error) => {
+      console.warn('Room members listener warning:', error);
+    }
+  );
+}
+
+export async function markRoomReadDoc(roomId: string, uid: string): Promise<void> {
+  if (!roomId || !uid) return;
+  const safeRoomId = sanitizeId(roomId);
+  const safeUid = sanitizeId(uid);
+  try {
+    await updateDoc(doc(db, 'rooms', safeRoomId, 'members', safeUid), {
+      lastReadAt: serverTimestamp(),
+    });
+  } catch (err) {
+    const code =
+      err && typeof err === 'object' && 'code' in err
+        ? String((err as { code: unknown }).code)
+        : '';
+    if (code !== 'not-found' && code !== 'permission-denied') {
+      console.warn('markRoomReadDoc warning:', err);
+    }
+  }
+}
+
+export async function submitRoomJoinRequestDoc(
+  user: User,
+  profile: ProfileState,
+  roomId: string,
+  inviteCode?: string
+): Promise<void> {
+  const safeRoomId = sanitizeId(roomId);
+  const payload: Record<string, unknown> = {
+    uid: user.uid,
+    name: clampString(profile.name, 40) || 'Kullanıcı',
+    handle: sanitizeHandle(profile.handle, profile.name),
+    avatar: sanitizeSafeUrl(profile.avatar, ''),
+    status: 'pending',
+    createdAt: serverTimestamp(),
+  };
+  if (inviteCode && inviteCode.trim()) {
+    payload.inviteCode = clampString(inviteCode.trim().toUpperCase(), 16);
+  }
+  await setDoc(doc(db, 'rooms', safeRoomId, 'joinRequests', user.uid), payload);
+}
+
+export function subscribeRoomJoinRequests(
+  roomId: string,
+  onData: (requests: RoomJoinRequest[]) => void
+): () => void {
+  const safeRoomId = sanitizeId(roomId);
+  const q = query(
+    collection(db, 'rooms', safeRoomId, 'joinRequests'),
+    where('status', '==', 'pending'),
+    limit(50)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const requests: RoomJoinRequest[] = snapshot.docs
+        .map((d) => {
+          const data = d.data({ serverTimestamps: 'estimate' }) as Record<string, unknown>;
+          const status: RoomJoinRequest['status'] =
+            data.status === 'approved' || data.status === 'rejected'
+              ? data.status
+              : 'pending';
+          const createdAtMs =
+            data.createdAt instanceof Timestamp ? data.createdAt.toMillis() : 0;
+          return {
+            uid: String(data.uid || d.id),
+            name: clampString(typeof data.name === 'string' ? data.name : '', 40) || 'Kullanıcı',
+            handle: sanitizeHandle(
+              typeof data.handle === 'string' ? data.handle : undefined,
+              typeof data.name === 'string' ? data.name : 'kullanici'
+            ),
+            avatar: sanitizeSafeUrl(typeof data.avatar === 'string' ? data.avatar : undefined, ''),
+            inviteCode: typeof data.inviteCode === 'string' ? data.inviteCode : undefined,
+            status,
+            createdAtMs,
+          };
+        })
+        .sort((a, b) => b.createdAtMs - a.createdAtMs);
+      onData(requests);
+    },
+    (error) => {
+      console.warn('Room join requests listener warning:', error);
+    }
+  );
+}
+
+export async function approveRoomJoinRequestDoc(
+  room: Room,
+  req: RoomJoinRequest
+): Promise<void> {
+  const roomId = sanitizeId(room.id);
+  const safeUid = sanitizeId(req.uid);
+  const path = `rooms/${roomId}/joinRequests/${safeUid}`;
+  try {
+    const memberPayload: Record<string, unknown> = {
+      uid: safeUid,
+      name: clampString(req.name, 40) || 'Kullanıcı',
+      handle: sanitizeHandle(req.handle, req.name),
+      avatar: sanitizeSafeUrl(req.avatar, ''),
+      joinedAt: serverTimestamp(),
+    };
+    if (room.privacy === 'private' && room.inviteCode) {
+      memberPayload.inviteCode = clampString(room.inviteCode.toUpperCase(), 16);
+    }
+    await setDoc(doc(db, 'rooms', roomId, 'members', safeUid), memberPayload);
+    const alreadyMember = Boolean(room.memberIds?.includes(safeUid));
+    const roomUpdate: Record<string, unknown> = {
+      memberIds: arrayUnion(safeUid),
+      lastActivity: clampString(`${req.handle.replace('@', '')} odaya katıldı.`, 200),
+      updatedAt: serverTimestamp(),
+    };
+    if (!alreadyMember) {
+      roomUpdate.activeCount = increment(1);
+    }
+    await updateDoc(doc(db, 'rooms', roomId), roomUpdate);
+    await updateDoc(doc(db, 'rooms', roomId, 'joinRequests', safeUid), {
+      status: 'approved',
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function rejectRoomJoinRequestDoc(
+  roomId: string,
+  reqUid: string
+): Promise<void> {
+  const safeRoomId = sanitizeId(roomId);
+  const safeUid = sanitizeId(reqUid);
+  const path = `rooms/${safeRoomId}/joinRequests/${safeUid}`;
+  try {
+    await updateDoc(doc(db, 'rooms', safeRoomId, 'joinRequests', safeUid), {
+      status: 'rejected',
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 

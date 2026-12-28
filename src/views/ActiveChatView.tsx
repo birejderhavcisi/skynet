@@ -43,6 +43,10 @@ import { EmojiPickerPopover } from '../components/EmojiPickerPopover';
 import { HighlightText } from '../components/HighlightText';
 import { RichMessageText } from '../components/RichMessageText';
 import { DeleteConfirmModal, MessageActionSheet } from '../components/MessageActionSheet';
+import { LinkPreviewCard } from '../components/LinkPreviewCard';
+import { SwipeToReplyBubble } from '../components/SwipeToReplyBubble';
+import { ReactionDetailsModal } from '../components/modals/ReactionDetailsModal';
+import type { CloudDirectoryUser } from '../components/modals/NewChatModal';
 import { SharedMediaModal } from '../components/modals/SharedMediaModal';
 import { ImageCaptionModal } from '../components/modals/ImageCaptionModal';
 import { MediaAlbumBubble } from '../components/MediaAlbumBubble';
@@ -99,6 +103,10 @@ interface ActiveChatViewProps {
   initialUnreadCount?: number;
   currentHandle?: string;
   onMentionClick?: (handle: string) => void;
+  cloudUsers?: CloudDirectoryUser[];
+  currentUid?: string | null;
+  currentName?: string;
+  currentAvatar?: string;
 }
 
 function nowTime() {
@@ -147,6 +155,10 @@ export function ActiveChatView({
   initialUnreadCount = 0,
   currentHandle,
   onMentionClick,
+  cloudUsers = [],
+  currentUid = null,
+  currentName = 'Sen',
+  currentAvatar = '',
 }: ActiveChatViewProps) {
   const draftKey = `dm:${chat.id}`;
   const capturedUnreadRef = useRef<number>(initialUnreadCount);
@@ -166,6 +178,7 @@ export function ActiveChatView({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
   const [menuMessage, setMenuMessage] = useState<ChatMessage | null>(null);
+  const [reactionDetailMessage, setReactionDetailMessage] = useState<ChatMessage | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ChatMessage | null>(null);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
@@ -970,6 +983,16 @@ export function ActiveChatView({
               return (
                 <div key={msg.id} className="flex flex-col gap-2">
                   {dividers}
+                  <SwipeToReplyBubble
+                    disabled={editingId === msg.id}
+                    onReply={() =>
+                      setQuote({
+                        messageId: msg.id,
+                        author: isMe ? 'Sen' : chat.name,
+                        text: getMessagePreview(msg),
+                      })
+                    }
+                  >
                   <div
                     id={`msg-${msg.id}`}
                   onContextMenu={(e) => {
@@ -1239,16 +1262,19 @@ export function ActiveChatView({
                             </button>
                           </form>
                         ) : (
-                          <p className="whitespace-pre-wrap break-words">
-                            <RichMessageText
-                              text={msg.text || ''}
-                              query={searchQuery}
-                              isMe={isMe}
-                              enableMentions
-                              myHandle={currentHandle}
-                              onMentionClick={onMentionClick}
-                            />
-                          </p>
+                          <>
+                            <p className="whitespace-pre-wrap break-words">
+                              <RichMessageText
+                                text={msg.text || ''}
+                                query={searchQuery}
+                                isMe={isMe}
+                                enableMentions
+                                myHandle={currentHandle}
+                                onMentionClick={onMentionClick}
+                              />
+                            </p>
+                            <LinkPreviewCard text={msg.text} isMe={isMe} />
+                          </>
                         )}
                       </div>
                     )}
@@ -1280,7 +1306,7 @@ export function ActiveChatView({
                               <button
                                 key={emoji}
                                 type="button"
-                                onClick={() => onToggleEmojiReaction?.(chat.id, msg.id, emoji)}
+                                onClick={() => setReactionDetailMessage(msg)}
                                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[12px] border transition-colors cursor-pointer ${
                                   mine
                                     ? 'bg-primary/20 border-primary text-white'
@@ -1337,6 +1363,7 @@ export function ActiveChatView({
                     )}
                   </div>
                 </div>
+                </SwipeToReplyBubble>
                 </div>
               );
             });
@@ -1683,7 +1710,27 @@ export function ActiveChatView({
             setEditingId(menuMessage.id);
             setEditingText(menuMessage.text || '');
           }}
+          onViewReactions={() => setReactionDetailMessage(menuMessage)}
           onRequestDelete={() => setDeleteTarget(menuMessage)}
+        />
+      )}
+
+      {/* Reaction Details Modal */}
+      {reactionDetailMessage && (
+        <ReactionDetailsModal
+          message={
+            messages.find((m) => m.id === reactionDetailMessage.id) ||
+            reactionDetailMessage
+          }
+          users={cloudUsers}
+          currentUid={currentUid}
+          currentName={currentName}
+          currentAvatar={currentAvatar}
+          onToggleReaction={(emoji) =>
+            onToggleEmojiReaction?.(chat.id, reactionDetailMessage.id, emoji)
+          }
+          onOpenProfile={(uid) => onNavigate('contact-profile', uid)}
+          onClose={() => setReactionDetailMessage(null)}
         />
       )}
 

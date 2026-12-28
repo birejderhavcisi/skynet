@@ -235,6 +235,10 @@
           "type": "integer",
           "description": "Minimum seconds between consecutive messages for non-managers (0..300)."
         },
+        "requireApproval": {
+          "type": "boolean",
+          "description": "When true on a private room, invite-code joins wait for owner/moderator approval."
+        },
         "pinnedMessage": {
           "type": "object",
           "description": "Optional pinned message summary for this specific room."
@@ -291,6 +295,10 @@
         "inviteCode": {
           "type": "string",
           "maxLength": 16
+        },
+        "lastReadAt": {
+          "type": "string",
+          "format": "date-time"
         },
         "joinedAt": {
           "type": "string",
@@ -697,6 +705,13 @@
         "archived": {
           "type": "boolean"
         },
+        "durationHours": {
+          "type": "integer",
+          "enum": [6, 12, 24]
+        },
+        "expiresAtMs": {
+          "type": "integer"
+        },
         "reactions": {
           "type": "object",
           "description": "Map of emoji to integer count."
@@ -922,6 +937,22 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "actorId", "actorName", "action", "createdAt"]
+    },
+    "RoomJoinRequest": {
+      "title": "RoomJoinRequest",
+      "description": "Join approval request submitted by a verified user for a private approval-gated room.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "handle": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^@[a-zA-Z0-9_\\.\\-]+$" },
+        "avatar": { "type": "string", "maxLength": 500 },
+        "inviteCode": { "type": "string", "maxLength": 16 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "handle", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -976,6 +1007,10 @@
     "/rooms/{roomId}/modLogs/{logId}": {
       "schema": { "$ref": "#/entities/RoomModLog" },
       "description": "Immutable moderation history for room owners and moderators."
+    },
+    "/rooms/{roomId}/joinRequests/{reqUid}": {
+      "schema": { "$ref": "#/entities/RoomJoinRequest" },
+      "description": "Pending approval requests for private approval-gated rooms."
     },
     "/userChats/{userId}/threads/{threadId}": {
       "schema": { "$ref": "#/entities/UserChatSummary" },

@@ -24,7 +24,9 @@ import {
   sanitizeExportFilename,
 } from './exportChat';
 import {
+  extractFirstLinkPreview,
   getFirstUnseenStoryIndex,
+  getRoomMessageReaders,
   hasUnseenStoryItems,
   isStoryItemSeen,
 } from './chatLogic';
@@ -274,6 +276,45 @@ test('story ring helpers track seen state per item and ignore legacy user-level 
   assert.equal(hasUnseenStoryItems(items, ['st-2'], 'u-me'), false);
   assert.equal(getFirstUnseenStoryIndex(items, ['st-2'], 'u-me'), 0);
 });
+
+test('isStoryActive respects explicit expiresAtMs for 6/12/24h stories', () => {
+  const now = 1_700_000_000_000;
+  const sixHours = 6 * 3600 * 1000;
+  assert.equal(isStoryActive(now - 7 * 3600 * 1000, now, now - 3600 * 1000), false);
+  assert.equal(isStoryActive(now - 2 * 3600 * 1000, now, now + sixHours - 2 * 3600 * 1000), true);
+});
+
+test('extractFirstLinkPreview parses rich metadata safely and ignores unsafe URLs', () => {
+  assert.equal(extractFirstLinkPreview('Selam nasılsın?'), null);
+  assert.equal(extractFirstLinkPreview('javascript:alert(1)'), null);
+
+  const gh = extractFirstLinkPreview('Projeye bak: https://github.com/facebook/react harika!');
+  assert.ok(gh);
+  assert.equal(gh.siteName, 'GitHub');
+  assert.equal(gh.title, 'facebook/react');
+  assert.equal(gh.accent, 'github');
+
+  const yt = extractFirstLinkPreview('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  assert.ok(yt);
+  assert.equal(yt.siteName, 'YouTube');
+  assert.equal(yt.accent, 'youtube');
+});
+
+test('getRoomMessageReaders excludes sender and returns only members whose lastReadAt covers message', () => {
+  const members = [
+    { uid: 'me', lastReadAtMs: 5000 },
+    { uid: 'a', lastReadAtMs: 2500 },
+    { uid: 'b', lastReadAtMs: 1000 },
+    { uid: 'c', lastReadAtMs: 2000 },
+  ];
+  const readers = getRoomMessageReaders(members, 2000, 'me');
+  assert.deepEqual(
+    readers.map((r) => r.uid),
+    ['a', 'c']
+  );
+  assert.deepEqual(getRoomMessageReaders(members, undefined, 'me'), []);
+});
+
 
 
 

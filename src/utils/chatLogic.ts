@@ -111,9 +111,17 @@ export function getMyReactionsFromMap(
 }
 
 /**
- * Checks whether a story timestamp is still within the 24-hour live window.
+ * Checks whether a story is still live using its explicit expiresAtMs (6/12/24h)
+ * or falling back to the default 24-hour window from createdAtMs.
  */
-export function isStoryActive(createdAtMs: number, nowMs = Date.now()): boolean {
+export function isStoryActive(
+  createdAtMs: number,
+  nowMs = Date.now(),
+  expiresAtMs?: number
+): boolean {
+  if (typeof expiresAtMs === 'number' && Number.isFinite(expiresAtMs) && expiresAtMs > 0) {
+    return nowMs <= expiresAtMs;
+  }
   if (!createdAtMs || !Number.isFinite(createdAtMs)) return true;
   return nowMs - createdAtMs <= STORY_TTL_MS;
 }
@@ -438,6 +446,124 @@ export function getFirstUnseenStoryIndex(
   const idx = items.findIndex((item) => !isStoryItemSeen(item, seenIds, currentUid));
   return idx >= 0 ? idx : 0;
 }
+
+export interface LinkPreviewMeta {
+  href: string;
+  domain: string;
+  title: string;
+  subtitle: string;
+  siteName: string;
+  faviconUrl: string;
+  accent: 'youtube' | 'github' | 'social' | 'music' | 'map' | 'wiki' | 'web';
+}
+
+function prettifySlug(raw: string): string {
+  try {
+    return decodeURIComponent(raw)
+      .replace(/[-_]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  } catch {
+    return raw.replace(/[-_]+/g, ' ').trim();
+  }
+}
+
+/**
+ * Extracts safe, client-side link preview metadata from the first valid http(s) URL in text.
+ * Never performs remote fetches or raw HTML rendering.
+ */
+export function extractFirstLinkPreview(text: string | undefined): LinkPreviewMeta | null {
+  if (!text) return null;
+  const linkSeg = splitTextWithLinks(text).find((s) => s.type === 'link');
+  if (!linkSeg || linkSeg.type !== 'link') return null;
+
+  try {
+    const parsed = new URL(linkSeg.href);
+    const domain = parsed.hostname.replace(/^www\./i, '').toLowerCase();
+    const parts = parsed.pathname.split('/').filter(Boolean);
+    let accent: LinkPreviewMeta['accent'] = 'web';
+    let siteName = domain;
+    let title = domain;
+    let subtitle = parsed.pathname !== '/' ? decodeURIComponent(parsed.pathname).slice(0, 72) : 'Bağlantıyı aç';
+
+    if (domain.includes('youtube.com') || domain === 'youtu.be') {
+      accent = 'youtube';
+      siteName = 'YouTube';
+      title = parsed.searchParams.get('v')
+        ? `Video · ${parsed.searchParams.get('v')}`
+        : parts[0]
+          ? prettifySlug(parts[0])
+          : 'YouTube Video';
+      subtitle = 'Videoyu tarayıcıda aç';
+    } else if (domain.includes('github.com')) {
+      accent = 'github';
+      siteName = 'GitHub';
+      title = parts.length >= 2 ? `${parts[0]}/${parts[1]}` : parts[0] || 'GitHub';
+      subtitle = parts.length > 2 ? prettifySlug(parts.slice(2).join(' / ')) : 'Depo veya proje';
+    } else if (domain.includes('instagram.com') || domain === 'x.com' || domain.includes('twitter.com') || domain.includes('tiktok.com')) {
+      accent = 'social';
+      siteName = domain.includes('instagram')
+        ? 'Instagram'
+        : domain.includes('tiktok')
+          ? 'TikTok'
+          : 'X';
+      title = parts[0] ? prettifySlug(parts[0]) : siteName;
+      subtitle = parts.length > 1 ? 'Gönderiyi görüntüle' : 'Profili veya paylaşımı aç';
+    } else if (domain.includes('spotify.com')) {
+      accent = 'music';
+      siteName = 'Spotify';
+      title = parts[0] ? `${prettifySlug(parts[0])}` : 'Spotify';
+      subtitle = 'Spotify üzerinde dinle';
+    } else if (domain.includes('openstreetmap.org') || domain.includes('maps.google') || (domain.includes('google.') && parsed.pathname.includes('/maps'))) {
+      accent = 'map';
+      siteName = 'Harita';
+      title = parsed.searchParams.get('query') || parsed.searchParams.get('q') || 'Konum Bağlantısı';
+      subtitle = 'Konumu haritada aç';
+    } else if (domain.includes('wikipedia.org')) {
+      accent = 'wiki';
+      siteName = 'Wikipedia';
+      title = parts.length >= 2 ? prettifySlug(parts[parts.length - 1]) : 'Wikipedia';
+      subtitle = 'Ansiklopedi maddesi';
+    } else {
+      const last = parts[parts.length - 1];
+      if (last && last.length >= 2) {
+        const cleaned = prettifySlug(last);
+        title = cleaned.charAt(0).toUpperCase() + cleaned.slice(1).slice(0, 64);
+      }
+      subtitle = domain;
+    }
+
+    return {
+      href: parsed.href,
+      domain,
+      title: title.slice(0, 80),
+      subtitle: subtitle.slice(0, 80),
+      siteName,
+      faviconUrl: `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=64`,
+      accent,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Returns room members (excluding the sender) whose lastReadAtMs covers the message timestamp.
+ */
+export function getRoomMessageReaders<T extends { uid: string; lastReadAtMs: number }>(
+  members: T[],
+  messageCreatedAtMs: number | undefined,
+  senderUid?: string | null
+): T[] {
+  if (!messageCreatedAtMs || messageCreatedAtMs <= 0) return [];
+  return members.filter(
+    (m) =>
+      m.uid !== senderUid &&
+      typeof m.lastReadAtMs === 'number' &&
+      m.lastReadAtMs >= messageCreatedAtMs
+  );
+}
+
 
 
 
