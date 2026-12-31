@@ -256,7 +256,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       setEmailVerified(false);
     } finally {
       clearOutbox();
-      clearSensitiveLocalData();
+      clearSensitiveLocalData({ preserveDeviceLock: true });
       setAuthBusy(false);
     }
   }, []);

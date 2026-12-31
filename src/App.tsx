@@ -151,13 +151,18 @@ import {
   getSavedChatWallpaper,
   getSavedPinLock,
   getSavedQuietHours,
+  hasConfiguredBiometric,
+  hasConfiguredPin,
   readAllDrafts,
   readAllRoomNotifyModes,
+  registerBiometricCredential,
   saveChatWallpaper,
+  saveLockPreferences,
   savePinLock,
   saveQuietHours,
   setRoomNotifyMode,
   toggleMutedStoryUser,
+  verifyPinLock,
   type PinLockState,
   type QuietHoursConfig,
   type RoomNotifyMode,
@@ -325,6 +330,9 @@ export default function App() {
   const [quietHours, setQuietHours] = useState<QuietHoursConfig>(() => getSavedQuietHours());
   const [pinLockState, setPinLockState] = useState<PinLockState | null>(() => getSavedPinLock());
   const [isAppLocked, setIsAppLocked] = useState<boolean>(() => Boolean(getSavedPinLock()));
+  const [authLockPromptOpen, setAuthLockPromptOpen] = useState(false);
+  const [authLockVerified, setAuthLockVerified] = useState(false);
+  const preVerifiedReloginRef = useRef(false);
   const hiddenAtRef = useRef<number | null>(null);
   const enteredUnreadRef = useRef<Map<string, number>>(new Map());
   const joinDeepLinkHandledRef = useRef(false);
@@ -334,18 +342,21 @@ export default function App() {
   }, [accentTheme]);
 
   useEffect(() => {
-    if (!pinLockState) return;
+    if (!pinLockState || !user || !emailVerified) return;
+    const delayMin = pinLockState.autoLockMinutes ?? 1;
+    if (delayMin < 0) return;
+    const thresholdMs = delayMin === 0 ? 0 : delayMin * 60_000;
     const onVis = () => {
       if (document.visibilityState === 'hidden') {
         hiddenAtRef.current = Date.now();
-      } else if (hiddenAtRef.current && Date.now() - hiddenAtRef.current > 60_000) {
+      } else if (hiddenAtRef.current !== null && Date.now() - hiddenAtRef.current >= thresholdMs) {
         setIsAppLocked(true);
         hiddenAtRef.current = null;
       }
     };
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
-  }, [pinLockState]);
+  }, [pinLockState, user, emailVerified]);
 
   const starredMessageIds = useMemo(() => {
     const set = new Set<string>();
@@ -536,7 +547,8 @@ export default function App() {
       setActiveRoomId('');
       setActiveContactSlug('');
       setDrafts({});
-      setPinLockState(null);
+      const savedLock = getSavedPinLock();
+      setPinLockState(savedLock && savedLock.requireOnRelogin !== false ? savedLock : null);
       setIsAppLocked(false);
       setQuietHours({ enabled: false, start: '23:00', end: '08:00' });
       setRoomNotifyModes({});
@@ -553,6 +565,28 @@ export default function App() {
     privateRoomStampsRef.current = null;
     seenNotifIdsRef.current = null;
     recentBannerRef.current.clear();
+    const savedLockOnHydrate = getSavedPinLock();
+    if (savedLockOnHydrate) {
+      const lockBelongsToUser = !savedLockOnHydrate.ownerUid || savedLockOnHydrate.ownerUid === uid;
+      if (lockBelongsToUser) {
+        const stampedLock =
+          !savedLockOnHydrate.ownerUid
+            ? saveLockPreferences(savedLockOnHydrate, { ownerUid: uid }) || savedLockOnHydrate
+            : savedLockOnHydrate;
+        setPinLockState(stampedLock);
+        if (preVerifiedReloginRef.current) {
+          preVerifiedReloginRef.current = false;
+          setAuthLockVerified(false);
+          setIsAppLocked(false);
+        } else if (stampedLock.requireOnRelogin !== false) {
+          setIsAppLocked(true);
+        }
+      } else {
+        setPinLockState(null);
+        setIsAppLocked(false);
+      }
+    }
+    setAuthLockPromptOpen(false);
     setRoute((prev) => (prev === 'auth' ? 'home' : prev));
     let cachedAvatar = '';
     let hasPendingHandle = false;
@@ -3988,10 +4022,14 @@ export default function App() {
 
   const handleSignOut = useCallback(() => {
     clearOutbox();
-    clearSensitiveLocalData();
+    clearSensitiveLocalData({ preserveDeviceLock: true });
     setDrafts({});
-    setPinLockState(null);
+    const retainedLock = getSavedPinLock();
+    setPinLockState(retainedLock && retainedLock.requireOnRelogin !== false ? retainedLock : null);
     setIsAppLocked(false);
+    setAuthLockPromptOpen(false);
+    setAuthLockVerified(false);
+    preVerifiedReloginRef.current = false;
     setQuietHours({ enabled: false, start: '23:00', end: '08:00' });
     setRoomNotifyModes({});
     setMutedStoryUsers([]);
@@ -4373,7 +4411,33 @@ export default function App() {
           authBusy={authBusy}
           authError={authError}
           authSuccess={authSuccess}
+          deviceLock={!user ? pinLockState : null}
+          deviceLockVerified={authLockVerified}
+          onRequestDeviceUnlock={() => setAuthLockPromptOpen(true)}
+          onClearDeviceLock={() => {
+            clearPinLock();
+            setPinLockState(null);
+            setAuthLockVerified(false);
+            setAuthLockPromptOpen(false);
+            preVerifiedReloginRef.current = false;
+            showToast('Cihaz kilidi kaldırıldı');
+          }}
         />
+        {authLockPromptOpen && pinLockState && !user && (
+          <PinLockOverlay
+            pinState={pinLockState}
+            title="Cihaz Kilidini Doğrula"
+            subtitle="Doğrulama tamamlandığında hesabına hızlıca devam edebilirsin."
+            onStateChange={(next) => setPinLockState(next)}
+            onCancel={() => setAuthLockPromptOpen(false)}
+            onUnlock={() => {
+              preVerifiedReloginRef.current = true;
+              setAuthLockVerified(true);
+              setAuthLockPromptOpen(false);
+              showToast('Cihaz doğrulandı. Hesabınla devam et.');
+            }}
+          />
+        )}
         {toast && (
           <div
             role="status"
@@ -4824,16 +4888,71 @@ export default function App() {
               saveQuietHours(next);
             }}
             pinEnabled={Boolean(pinLockState)}
-            onSetPin={async (pin) => {
-              const saved = await savePinLock(pin);
+            pinLockState={pinLockState}
+            onSetPin={async (pin, currentPin) => {
+              if (hasConfiguredPin(pinLockState)) {
+                const ok = await verifyPinLock(currentPin || '', pinLockState!);
+                if (!ok) {
+                  showToast('Mevcut PIN kodu hatalı.');
+                  return false;
+                }
+              }
+              const saved = await savePinLock(pin, pinLockState, uid || undefined);
               setPinLockState(saved);
-              showToast('Uygulama PIN kilidi etkinleştirildi');
+              showToast(hasConfiguredPin(pinLockState) ? 'PIN kodu güncellendi' : 'Uygulama PIN kilidi etkinleştirildi');
+              return true;
             }}
-            onDisablePin={() => {
+            onDisablePin={async (currentPin) => {
+              if (hasConfiguredPin(pinLockState)) {
+                const ok = await verifyPinLock(currentPin || '', pinLockState!);
+                if (!ok) {
+                  showToast('Mevcut PIN kodu hatalı.');
+                  return false;
+                }
+              }
               clearPinLock();
               setPinLockState(null);
               setIsAppLocked(false);
-              showToast('PIN kilidi kaldırıldı');
+              showToast('Cihaz kilidi kaldırıldı');
+              return true;
+            }}
+            onEnableBiometric={async () => {
+              const targetUid = uid || 'skynet-user';
+              const displayName = profile.name || user?.email || 'SkyNet Kullanıcısı';
+              const result = await registerBiometricCredential(targetUid, displayName);
+              if (!result.ok) {
+                showToast(result.error);
+                return false;
+              }
+              const next = saveLockPreferences(pinLockState, {
+                ownerUid: targetUid,
+                biometricEnabled: true,
+                biometricCredentialId: result.credentialId,
+                preferBiometricOnOpen: true,
+              });
+              setPinLockState(next);
+              showToast('Biyometrik kilit etkinleştirildi');
+              return true;
+            }}
+            onDisableBiometric={() => {
+              if (!pinLockState) return;
+              if (!hasConfiguredPin(pinLockState) && hasConfiguredBiometric(pinLockState)) {
+                clearPinLock();
+                setPinLockState(null);
+                setIsAppLocked(false);
+                showToast('Biyometrik kilit kapatıldı');
+                return;
+              }
+              const next = saveLockPreferences(pinLockState, {
+                biometricEnabled: false,
+                biometricCredentialId: undefined,
+              });
+              setPinLockState(next);
+              showToast('Biyometrik doğrulama devre dışı bırakıldı');
+            }}
+            onUpdateLockPrefs={(patch) => {
+              const next = saveLockPreferences(pinLockState, patch);
+              setPinLockState(next);
             }}
             onLockNow={() => setIsAppLocked(true)}
             archivedStories={archivedStories}
@@ -5193,11 +5312,13 @@ export default function App() {
           {toast}
         </div>
       )}
-      {/* App PIN Lock Overlay */}
+      {/* App Biometric / PIN Lock Overlay */}
       {isAppLocked && pinLockState && (
         <PinLockOverlay
           pinState={pinLockState}
+          onStateChange={(next) => setPinLockState(next)}
           onUnlock={() => setIsAppLocked(false)}
+          onSignOut={handleSignOut}
         />
       )}
     </div>

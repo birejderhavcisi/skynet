@@ -10,6 +10,7 @@ import {
   ExternalLink,
   Eye,
   FileText,
+  Fingerprint,
   History,
   ImagePlus,
   KeyRound,
@@ -58,7 +59,14 @@ import { isIosSafariNotStandalone } from '../utils/notifications';
 import { RINGTONE_OPTIONS, previewRingtone } from '../utils/ringtone';
 import {
   ACCENT_THEMES,
+  AUTO_LOCK_OPTIONS,
   CHAT_WALLPAPERS,
+  formatAutoLockLabel,
+  hasConfiguredBiometric,
+  hasConfiguredPin,
+  isBiometricSupported,
+  type AutoLockDelayOption,
+  type PinLockState,
   type QuietHoursConfig,
 } from '../utils/preferences';
 
@@ -97,8 +105,12 @@ interface ProfileViewProps {
   quietHours?: QuietHoursConfig;
   onChangeQuietHours?: (next: QuietHoursConfig) => void;
   pinEnabled?: boolean;
-  onSetPin?: (pin: string) => Promise<void>;
-  onDisablePin?: () => void;
+  pinLockState?: PinLockState | null;
+  onSetPin?: (pin: string, currentPin?: string) => Promise<boolean>;
+  onDisablePin?: (currentPin?: string) => Promise<boolean>;
+  onEnableBiometric?: () => Promise<boolean>;
+  onDisableBiometric?: () => void;
+  onUpdateLockPrefs?: (patch: Partial<Pick<PinLockState, 'autoLockMinutes' | 'requireOnRelogin' | 'preferBiometricOnOpen'>>) => void;
   onLockNow?: () => void;
   archivedStories?: StoryItem[];
   onOpenArchivedStory?: (item: StoryItem) => void;
@@ -152,8 +164,12 @@ export function ProfileView({
   quietHours = { enabled: false, start: '23:00', end: '07:00' },
   onChangeQuietHours,
   pinEnabled = false,
+  pinLockState = null,
   onSetPin,
   onDisablePin,
+  onEnableBiometric,
+  onDisableBiometric,
+  onUpdateLockPrefs,
   onLockNow,
   archivedStories = [],
   onOpenArchivedStory,
@@ -180,7 +196,12 @@ export function ProfileView({
   const [exportBusyKey, setExportBusyKey] = useState<string | null>(null);
   const [pinInput, setPinInput] = useState('');
   const [pinConfirm, setPinConfirm] = useState('');
+  const [pinCurrent, setPinCurrent] = useState('');
+  const [pinChangeOpen, setPinChangeOpen] = useState(false);
+  const [pinRemoveConfirm, setPinRemoveConfirm] = useState(false);
   const [pinBusy, setPinBusy] = useState(false);
+  const [bioBusy, setBioBusy] = useState(false);
+  const [bioSupported, setBioSupported] = useState<boolean | null>(null);
   const [statusNoteDraft, setStatusNoteDraft] = useState(profile.statusNote ?? '');
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
@@ -193,6 +214,17 @@ export function ProfileView({
   useEffect(() => {
     setStatusNoteDraft(profile.statusNote ?? '');
   }, [profile.statusNote]);
+
+  useEffect(() => {
+    if (!pinOpen || bioSupported !== null) return;
+    let active = true;
+    void isBiometricSupported().then((ok) => {
+      if (active) setBioSupported(ok);
+    });
+    return () => {
+      active = false;
+    };
+  }, [pinOpen, bioSupported]);
 
   useEffect(() => {
     if (!editOpen && !signOutOpen) return;
@@ -1225,109 +1257,372 @@ export function ProfileView({
               </div>
             )}
 
-            {/* App PIN Lock */}
-            {onSetPin && onDisablePin && (
-              <div className="rounded-[24px] bg-surface-container border border-outline-variant overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => setPinOpen((v) => !v)}
-                  className="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-surface-container-high/50 transition-colors cursor-pointer"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <Lock className="w-[18px] h-[18px] text-primary shrink-0" />
-                    <div>
-                      <p className="text-[14px] font-medium text-white">
-                        Uygulama PIN Kilidi
-                      </p>
-                      <p className="text-[12px] text-on-surface-variant">
-                        {pinEnabled ? '4 haneli koruma aktif' : 'Kapalı · Sohbetleri PIN ile koru'}
-                      </p>
+            {/* App Biometric & PIN Lock */}
+            {onSetPin && onDisablePin && (() => {
+              const hasPin = hasConfiguredPin(pinLockState);
+              const hasBio = hasConfiguredBiometric(pinLockState);
+              const lockActive = pinEnabled || hasPin || hasBio;
+              const autoLockLabel = formatAutoLockLabel(pinLockState?.autoLockMinutes);
+              const requireRelogin = pinLockState?.requireOnRelogin !== false;
+              const preferBio = pinLockState?.preferBiometricOnOpen !== false;
+              const statusSummary = lockActive
+                ? [
+                    hasBio && hasPin ? 'Biyometrik + PIN' : hasBio ? 'Biyometrik aktif' : '4 haneli PIN',
+                    `Oto: ${autoLockLabel}`,
+                  ].join(' · ')
+                : 'Kapalı · Sohbetleri PIN veya biyometrik ile koru';
+
+              return (
+                <div className="rounded-[24px] bg-surface-container border border-outline-variant overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setPinOpen((v) => !v)}
+                    className="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-surface-container-high/50 transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      {hasBio ? (
+                        <Fingerprint className="w-[18px] h-[18px] text-primary shrink-0" />
+                      ) : (
+                        <Lock className="w-[18px] h-[18px] text-primary shrink-0" />
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-[14px] font-medium text-white">
+                          Biyometrik ve PIN Kilidi
+                        </p>
+                        <p className="text-[12px] text-on-surface-variant truncate">
+                          {statusSummary}
+                        </p>
+                      </div>
                     </div>
-                  </div>
-                  {pinOpen ? (
-                    <ChevronUp className="w-5 h-5 text-on-surface-variant" />
-                  ) : (
-                    <ChevronDown className="w-5 h-5 text-on-surface-variant" />
-                  )}
-                </button>
-                {pinOpen && (
-                  <div className="px-5 pb-5 pt-3 border-t border-outline-variant flex flex-col gap-3">
-                    {pinEnabled ? (
-                      <div className="grid grid-cols-2 gap-2">
-                        {onLockNow && (
+                    {pinOpen ? (
+                      <ChevronUp className="w-5 h-5 text-on-surface-variant shrink-0" />
+                    ) : (
+                      <ChevronDown className="w-5 h-5 text-on-surface-variant shrink-0" />
+                    )}
+                  </button>
+                  {pinOpen && (
+                    <div className="px-5 pb-5 pt-3 border-t border-outline-variant flex flex-col gap-4 skynet-dropdown-in">
+                      {/* Quick actions when lock active */}
+                      {lockActive && (
+                        <div className="grid grid-cols-2 gap-2">
+                          {onLockNow && (
+                            <button
+                              type="button"
+                              onClick={onLockNow}
+                              className="py-2.5 rounded-full bg-surface-container-high border border-outline-variant hover:border-primary text-white text-[13px] font-medium cursor-pointer"
+                            >
+                              Şimdi Kilitle
+                            </button>
+                          )}
                           <button
                             type="button"
-                            onClick={onLockNow}
-                            className="py-2.5 rounded-full bg-surface-container-high border border-outline-variant hover:border-primary text-white text-[13px] font-medium cursor-pointer"
+                            onClick={() => {
+                              setPinRemoveConfirm((v) => !v);
+                              setPinChangeOpen(false);
+                              setPinCurrent('');
+                            }}
+                            className="py-2.5 rounded-full bg-primary/15 border border-primary/40 hover:bg-primary hover:text-white text-primary text-[13px] font-semibold cursor-pointer"
                           >
-                            Şimdi Kilitle
+                            Kilidi Kaldır
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onDisablePin();
-                            setPinOpen(false);
+                        </div>
+                      )}
+
+                      {/* Confirm lock removal (requires current PIN if set) */}
+                      {pinRemoveConfirm && lockActive && (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            if (hasPin && !/^\d{4}$/.test(pinCurrent)) {
+                              onShowToast('Onay için mevcut 4 haneli PIN kodunu gir.');
+                              return;
+                            }
+                            setPinBusy(true);
+                            void onDisablePin(hasPin ? pinCurrent : undefined)
+                              .then((ok) => {
+                                if (ok) {
+                                  setPinCurrent('');
+                                  setPinRemoveConfirm(false);
+                                  setPinOpen(false);
+                                }
+                              })
+                              .finally(() => setPinBusy(false));
                           }}
-                          className="py-2.5 rounded-full bg-primary/15 border border-primary/40 hover:bg-primary hover:text-white text-primary text-[13px] font-semibold cursor-pointer"
+                          className="rounded-[18px] bg-background border border-primary/40 p-3.5 flex flex-col gap-2.5"
                         >
-                          Kilidi Kaldır
-                        </button>
+                          <p className="text-[12px] text-white font-medium">
+                            {hasPin
+                              ? 'Kilidi kaldırmak için mevcut PIN kodunu onayla.'
+                              : 'Biyometrik kilidi kaldırmak istediğine emin misin?'}
+                          </p>
+                          {hasPin && (
+                            <input
+                              type="password"
+                              inputMode="numeric"
+                              maxLength={4}
+                              value={pinCurrent}
+                              onChange={(e) => setPinCurrent(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                              placeholder="Mevcut 4 haneli PIN"
+                              className="w-full rounded-full bg-surface-container border border-outline-variant px-4 py-2 text-[13px] text-white placeholder:text-on-surface-variant focus:outline-none focus:border-primary"
+                            />
+                          )}
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPinRemoveConfirm(false);
+                                setPinCurrent('');
+                              }}
+                              className="py-2 rounded-full bg-surface-container border border-outline-variant text-[12px] text-white cursor-pointer"
+                            >
+                              Vazgeç
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={pinBusy}
+                              className="py-2 rounded-full bg-primary hover:bg-primary-hover disabled:opacity-60 text-[12px] font-semibold text-white cursor-pointer"
+                            >
+                              {pinBusy ? 'Kaldırılıyor...' : 'Evet, Kaldır'}
+                            </button>
+                          </div>
+                        </form>
+                      )}
+
+                      {/* Biometric section */}
+                      {onEnableBiometric && onDisableBiometric && (
+                        <div className="rounded-[18px] bg-background border border-outline-variant p-3.5 flex flex-col gap-3">
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <Fingerprint className="w-[18px] h-[18px] text-primary shrink-0" />
+                              <div className="min-w-0">
+                                <p className="text-[13px] font-medium text-white">
+                                  Biyometrik Kilit
+                                </p>
+                                <p className="text-[11px] text-on-surface-variant">
+                                  {bioSupported === false
+                                    ? 'Bu tarayıcıda desteklenmiyor'
+                                    : 'Parmak izi / Face ID / Windows Hello'}
+                                </p>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={hasBio}
+                              disabled={bioBusy || (bioSupported === false && !hasBio)}
+                              onClick={() => {
+                                if (hasBio) {
+                                  onDisableBiometric();
+                                } else {
+                                  setBioBusy(true);
+                                  void onEnableBiometric().finally(() => setBioBusy(false));
+                                }
+                              }}
+                              className={`relative w-11 h-6 rounded-full transition-colors shrink-0 disabled:opacity-40 cursor-pointer ${
+                                hasBio ? 'bg-primary' : 'bg-surface-container-high border border-outline-variant'
+                              }`}
+                            >
+                              <span
+                                className={`block w-4.5 h-4.5 rounded-full bg-white shadow-sm transition-transform absolute top-[3px] ${
+                                  hasBio ? 'translate-x-[22px]' : 'translate-x-[3px]'
+                                }`}
+                              />
+                            </button>
+                          </div>
+
+                          {hasBio && onUpdateLockPrefs && (
+                            <div className="flex items-center justify-between gap-3 pt-2 border-t border-outline-variant/60">
+                              <span className="text-[12px] text-on-surface-variant">
+                                Kilit açılışında biyometrik iste
+                              </span>
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={preferBio}
+                                onClick={() => onUpdateLockPrefs({ preferBiometricOnOpen: !preferBio })}
+                                className={`relative w-10 h-5 rounded-full transition-colors shrink-0 cursor-pointer ${
+                                  preferBio ? 'bg-primary' : 'bg-surface-container-high border border-outline-variant'
+                                }`}
+                              >
+                                <span
+                                  className={`block w-3.5 h-3.5 rounded-full bg-white shadow-sm transition-transform absolute top-[3px] ${
+                                    preferBio ? 'translate-x-[22px]' : 'translate-x-[3px]'
+                                  }`}
+                                />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* PIN setup or change section */}
+                      <div className="rounded-[18px] bg-background border border-outline-variant p-3.5 flex flex-col gap-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <KeyRound className="w-4 h-4 text-primary shrink-0" />
+                            <p className="text-[13px] font-medium text-white">
+                              {hasPin ? '4 Haneli PIN Tanımlı' : '4 Haneli PIN Oluştur'}
+                            </p>
+                          </div>
+                          {hasPin && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPinChangeOpen((v) => !v);
+                                setPinRemoveConfirm(false);
+                                setPinCurrent('');
+                                setPinInput('');
+                                setPinConfirm('');
+                              }}
+                              className="text-[12px] font-medium text-primary hover:underline cursor-pointer"
+                            >
+                              {pinChangeOpen ? 'Kapat' : 'PIN Değiştir'}
+                            </button>
+                          )}
+                        </div>
+
+                        {(!hasPin || pinChangeOpen) && (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              if (hasPin && !/^\d{4}$/.test(pinCurrent)) {
+                                onShowToast('Mevcut 4 haneli PIN kodunu gir.');
+                                return;
+                              }
+                              if (!/^\d{4}$/.test(pinInput)) {
+                                onShowToast('Yeni PIN tam 4 rakam olmalı.');
+                                return;
+                              }
+                              if (pinInput !== pinConfirm) {
+                                onShowToast('PIN kodları eşleşmiyor.');
+                                return;
+                              }
+                              setPinBusy(true);
+                              void onSetPin(pinInput, hasPin ? pinCurrent : undefined)
+                                .then((ok) => {
+                                  if (ok) {
+                                    setPinCurrent('');
+                                    setPinInput('');
+                                    setPinConfirm('');
+                                    setPinChangeOpen(false);
+                                  }
+                                })
+                                .finally(() => setPinBusy(false));
+                            }}
+                            className="flex flex-col gap-2 pt-1"
+                          >
+                            {hasPin && (
+                              <input
+                                type="password"
+                                inputMode="numeric"
+                                maxLength={4}
+                                value={pinCurrent}
+                                onChange={(e) => setPinCurrent(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                                placeholder="Mevcut 4 haneli PIN"
+                                className="w-full rounded-full bg-surface-container border border-outline-variant px-4 py-2.5 text-[13px] text-white placeholder:text-on-surface-variant focus:outline-none focus:border-primary"
+                              />
+                            )}
+                            <input
+                              type="password"
+                              inputMode="numeric"
+                              maxLength={4}
+                              value={pinInput}
+                              onChange={(e) => setPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                              placeholder="Yeni 4 haneli PIN"
+                              className="w-full rounded-full bg-surface-container border border-outline-variant px-4 py-2.5 text-[13px] text-white placeholder:text-on-surface-variant focus:outline-none focus:border-primary"
+                            />
+                            <input
+                              type="password"
+                              inputMode="numeric"
+                              maxLength={4}
+                              value={pinConfirm}
+                              onChange={(e) => setPinConfirm(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                              placeholder="Yeni PIN tekrar"
+                              className="w-full rounded-full bg-surface-container border border-outline-variant px-4 py-2.5 text-[13px] text-white placeholder:text-on-surface-variant focus:outline-none focus:border-primary"
+                            />
+                            <button
+                              type="submit"
+                              disabled={pinBusy}
+                              className="w-full py-2.5 rounded-full bg-primary hover:bg-primary-hover disabled:opacity-60 text-white text-[13px] font-semibold cursor-pointer"
+                            >
+                              {pinBusy
+                                ? 'Kaydediliyor...'
+                                : hasPin
+                                  ? 'PIN Kodunu Güncelle'
+                                  : 'PIN Kilidini Etkinleştir'}
+                            </button>
+                          </form>
+                        )}
                       </div>
-                    ) : (
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          if (!/^\d{4}$/.test(pinInput)) {
-                            onShowToast('PIN tam 4 rakam olmalı.');
-                            return;
-                          }
-                          if (pinInput !== pinConfirm) {
-                            onShowToast('PIN kodları eşleşmiyor.');
-                            return;
-                          }
-                          setPinBusy(true);
-                          void onSetPin(pinInput)
-                            .then(() => {
-                              setPinInput('');
-                              setPinConfirm('');
-                              setPinOpen(false);
-                            })
-                            .finally(() => setPinBusy(false));
-                        }}
-                        className="flex flex-col gap-2.5"
-                      >
-                        <input
-                          type="password"
-                          inputMode="numeric"
-                          maxLength={4}
-                          value={pinInput}
-                          onChange={(e) => setPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                          placeholder="Yeni 4 haneli PIN"
-                          className="w-full rounded-full bg-background border border-outline-variant px-4 py-2.5 text-[13px] text-white placeholder:text-on-surface-variant focus:outline-none focus:border-primary"
-                        />
-                        <input
-                          type="password"
-                          inputMode="numeric"
-                          maxLength={4}
-                          value={pinConfirm}
-                          onChange={(e) => setPinConfirm(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                          placeholder="PIN tekrar"
-                          className="w-full rounded-full bg-background border border-outline-variant px-4 py-2.5 text-[13px] text-white placeholder:text-on-surface-variant focus:outline-none focus:border-primary"
-                        />
-                        <button
-                          type="submit"
-                          disabled={pinBusy}
-                          className="w-full py-2.5 rounded-full bg-primary hover:bg-primary-hover disabled:opacity-60 text-white text-[13px] font-semibold cursor-pointer"
-                        >
-                          {pinBusy ? 'Kaydediliyor...' : 'PIN Kilidini Etkinleştir'}
-                        </button>
-                      </form>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
+
+                      {/* Auto-lock & Re-login Preferences */}
+                      {lockActive && onUpdateLockPrefs && (
+                        <>
+                          <div className="flex flex-col gap-2">
+                            <p className="text-[12px] font-medium text-on-surface-variant">
+                              Otomatik kilitleme süresi
+                            </p>
+                            <div className="grid grid-cols-3 gap-1.5">
+                              {AUTO_LOCK_OPTIONS.map((opt) => {
+                                const selected = (pinLockState?.autoLockMinutes ?? 1) === opt.value;
+                                return (
+                                  <button
+                                    key={opt.value}
+                                    type="button"
+                                    onClick={() =>
+                                      onUpdateLockPrefs({
+                                        autoLockMinutes: opt.value as AutoLockDelayOption,
+                                      })
+                                    }
+                                    className={`py-2 px-2 rounded-full text-[12px] font-medium border transition-colors cursor-pointer ${
+                                      selected
+                                        ? 'bg-primary text-white border-primary'
+                                        : 'bg-background text-on-surface-variant border-outline-variant hover:border-primary/60 hover:text-white'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <div className="rounded-[18px] bg-background border border-outline-variant p-3.5 flex flex-col gap-2">
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="text-[13px] font-medium text-white">
+                                Çıkış sonrası tekrar girişte kilitle
+                              </span>
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={requireRelogin}
+                                onClick={() =>
+                                  onUpdateLockPrefs({ requireOnRelogin: !requireRelogin })
+                                }
+                                className={`relative w-11 h-6 rounded-full transition-colors shrink-0 cursor-pointer ${
+                                  requireRelogin
+                                    ? 'bg-primary'
+                                    : 'bg-surface-container-high border border-outline-variant'
+                                }`}
+                              >
+                                <span
+                                  className={`block w-4.5 h-4.5 rounded-full bg-white shadow-sm transition-transform absolute top-[3px] ${
+                                    requireRelogin ? 'translate-x-[22px]' : 'translate-x-[3px]'
+                                  }`}
+                                />
+                              </button>
+                            </div>
+                            <p className="text-[11px] text-on-surface-variant leading-relaxed">
+                              Çıkışta taslaklar, çevrimdışı kuyruk ve yerel önbellek silinir; bu ayar açıksa yalnızca şifrelenmiş cihaz kilidi özeti saklanır ve geri dönüşte PIN/biyometrik istenir.
+                            </p>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* Data Export Dropdown */}
             {(onExportChat || onExportRoom || onExportAllData) && (

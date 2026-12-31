@@ -139,10 +139,107 @@ export function saveQuietHours(config: QuietHoursConfig): void {
   }
 }
 
+export type AutoLockDelayOption = 0 | 1 | 5 | 15 | 30 | -1;
+
+export const AUTO_LOCK_OPTIONS: { value: AutoLockDelayOption; label: string }[] = [
+  { value: 0, label: 'Hemen' },
+  { value: 1, label: '1 dk' },
+  { value: 5, label: '5 dk' },
+  { value: 15, label: '15 dk' },
+  { value: 30, label: '30 dk' },
+  { value: -1, label: 'Kapalı' },
+];
+
+export const PIN_MAX_FAILED_ATTEMPTS = 5;
+export const PIN_LOCKOUT_DURATION_MS = 30_000;
+
 export interface PinLockState {
   enabled: boolean;
   hash: string;
   salt: string;
+  ownerUid?: string;
+  biometricEnabled?: boolean;
+  biometricCredentialId?: string;
+  autoLockMinutes?: AutoLockDelayOption;
+  requireOnRelogin?: boolean;
+  preferBiometricOnOpen?: boolean;
+  failedAttempts?: number;
+  lockedUntilMs?: number;
+}
+
+const VALID_AUTO_LOCK_VALUES = new Set<number>([0, 1, 5, 15, 30, -1]);
+
+function bufferToBase64Url(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function base64UrlToUint8Array(value: string): Uint8Array {
+  const padded = value.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(value.length / 4) * 4, '=');
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+function normalizePinLockState(parsed: Partial<PinLockState>): PinLockState | null {
+  const hasPin = typeof parsed.hash === 'string' && parsed.hash.length > 0 && typeof parsed.salt === 'string' && parsed.salt.length > 0;
+  const hasBio = Boolean(parsed.biometricEnabled) && typeof parsed.biometricCredentialId === 'string' && parsed.biometricCredentialId.length > 0;
+  if (!parsed.enabled || (!hasPin && !hasBio)) return null;
+  const autoLockMinutes =
+    typeof parsed.autoLockMinutes === 'number' && VALID_AUTO_LOCK_VALUES.has(parsed.autoLockMinutes)
+      ? (parsed.autoLockMinutes as AutoLockDelayOption)
+      : 1;
+  return {
+    enabled: true,
+    hash: hasPin ? parsed.hash! : '',
+    salt: hasPin ? parsed.salt! : '',
+    ownerUid: typeof parsed.ownerUid === 'string' && parsed.ownerUid.length > 0 ? parsed.ownerUid : undefined,
+    biometricEnabled: hasBio,
+    biometricCredentialId: hasBio ? parsed.biometricCredentialId : undefined,
+    autoLockMinutes,
+    requireOnRelogin: parsed.requireOnRelogin !== false,
+    preferBiometricOnOpen: parsed.preferBiometricOnOpen !== false,
+    failedAttempts:
+      typeof parsed.failedAttempts === 'number' && Number.isFinite(parsed.failedAttempts) && parsed.failedAttempts > 0
+        ? Math.floor(parsed.failedAttempts)
+        : 0,
+    lockedUntilMs:
+      typeof parsed.lockedUntilMs === 'number' && Number.isFinite(parsed.lockedUntilMs)
+        ? parsed.lockedUntilMs
+        : undefined,
+  };
+}
+
+function persistPinLockState(state: PinLockState | null): void {
+  try {
+    if (!state) {
+      window.localStorage.removeItem(PIN_LOCK_KEY);
+    } else {
+      window.localStorage.setItem(PIN_LOCK_KEY, JSON.stringify(state));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function hasConfiguredPin(state: PinLockState | null | undefined): boolean {
+  return Boolean(state && state.enabled && state.hash.length > 0 && state.salt.length > 0);
+}
+
+export function hasConfiguredBiometric(state: PinLockState | null | undefined): boolean {
+  return Boolean(state && state.enabled && state.biometricEnabled && state.biometricCredentialId);
+}
+
+export function formatAutoLockLabel(value: AutoLockDelayOption | undefined): string {
+  const target = value ?? 1;
+  return AUTO_LOCK_OPTIONS.find((opt) => opt.value === target)?.label || '1 dk';
 }
 
 export async function hashPin(pin: string, salt: string): Promise<string> {
@@ -167,16 +264,18 @@ export function getSavedPinLock(): PinLockState | null {
     const raw = window.localStorage.getItem(PIN_LOCK_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<PinLockState>;
-    if (parsed.enabled && typeof parsed.hash === 'string' && typeof parsed.salt === 'string') {
-      return { enabled: true, hash: parsed.hash, salt: parsed.salt };
-    }
+    return normalizePinLockState(parsed);
   } catch {
     // ignore storage errors
   }
   return null;
 }
 
-export async function savePinLock(pin: string): Promise<PinLockState> {
+export async function savePinLock(
+  pin: string,
+  existing?: PinLockState | null,
+  ownerUid?: string
+): Promise<PinLockState> {
   const saltBytes = new Uint8Array(12);
   if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
     crypto.getRandomValues(saltBytes);
@@ -187,25 +286,204 @@ export async function savePinLock(pin: string): Promise<PinLockState> {
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
   const hash = await hashPin(pin, salt);
-  const state: PinLockState = { enabled: true, hash, salt };
-  try {
-    window.localStorage.setItem(PIN_LOCK_KEY, JSON.stringify(state));
-  } catch {
-    // ignore storage errors
-  }
+  const state: PinLockState = {
+    enabled: true,
+    hash,
+    salt,
+    ownerUid: ownerUid || existing?.ownerUid,
+    biometricEnabled: Boolean(existing?.biometricEnabled && existing?.biometricCredentialId),
+    biometricCredentialId: existing?.biometricCredentialId,
+    autoLockMinutes: existing?.autoLockMinutes ?? 1,
+    requireOnRelogin: existing?.requireOnRelogin !== false,
+    preferBiometricOnOpen: existing?.preferBiometricOnOpen !== false,
+    failedAttempts: 0,
+    lockedUntilMs: undefined,
+  };
+  persistPinLockState(state);
   return state;
 }
 
+export function saveLockPreferences(
+  current: PinLockState | null,
+  patch: Partial<
+    Pick<
+      PinLockState,
+      | 'ownerUid'
+      | 'biometricEnabled'
+      | 'biometricCredentialId'
+      | 'autoLockMinutes'
+      | 'requireOnRelogin'
+      | 'preferBiometricOnOpen'
+      | 'failedAttempts'
+      | 'lockedUntilMs'
+    >
+  >
+): PinLockState | null {
+  const merged: Partial<PinLockState> = {
+    enabled: true,
+    hash: current?.hash ?? '',
+    salt: current?.salt ?? '',
+    ownerUid: patch.ownerUid !== undefined ? patch.ownerUid : current?.ownerUid,
+    biometricEnabled: patch.biometricEnabled !== undefined ? patch.biometricEnabled : current?.biometricEnabled,
+    biometricCredentialId:
+      patch.biometricCredentialId !== undefined ? patch.biometricCredentialId : current?.biometricCredentialId,
+    autoLockMinutes: patch.autoLockMinutes !== undefined ? patch.autoLockMinutes : current?.autoLockMinutes ?? 1,
+    requireOnRelogin: patch.requireOnRelogin !== undefined ? patch.requireOnRelogin : current?.requireOnRelogin !== false,
+    preferBiometricOnOpen:
+      patch.preferBiometricOnOpen !== undefined
+        ? patch.preferBiometricOnOpen
+        : current?.preferBiometricOnOpen !== false,
+    failedAttempts: patch.failedAttempts !== undefined ? patch.failedAttempts : current?.failedAttempts ?? 0,
+    lockedUntilMs: 'lockedUntilMs' in patch ? patch.lockedUntilMs : current?.lockedUntilMs,
+  };
+  const normalized = normalizePinLockState(merged);
+  persistPinLockState(normalized);
+  return normalized;
+}
+
 export async function verifyPinLock(pin: string, state: PinLockState): Promise<boolean> {
+  if (!hasConfiguredPin(state)) return false;
   const computed = await hashPin(pin, state.salt);
   return computed === state.hash;
 }
 
+export function recordPinFailure(state: PinLockState): PinLockState {
+  const nextAttempts = (state.failedAttempts ?? 0) + 1;
+  const shouldLockOut = nextAttempts >= PIN_MAX_FAILED_ATTEMPTS;
+  const next: PinLockState = {
+    ...state,
+    failedAttempts: shouldLockOut ? 0 : nextAttempts,
+    lockedUntilMs: shouldLockOut ? Date.now() + PIN_LOCKOUT_DURATION_MS : undefined,
+  };
+  persistPinLockState(next);
+  return next;
+}
+
+export function resetPinFailures(state: PinLockState): PinLockState {
+  if (!state.failedAttempts && !state.lockedUntilMs) return state;
+  const next: PinLockState = {
+    ...state,
+    failedAttempts: 0,
+    lockedUntilMs: undefined,
+  };
+  persistPinLockState(next);
+  return next;
+}
+
 export function clearPinLock(): void {
+  persistPinLockState(null);
+}
+
+export async function isBiometricSupported(): Promise<boolean> {
   try {
-    window.localStorage.removeItem(PIN_LOCK_KEY);
+    if (
+      typeof window === 'undefined' ||
+      !window.isSecureContext ||
+      !('PublicKeyCredential' in window) ||
+      !navigator.credentials ||
+      typeof PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable !== 'function'
+    ) {
+      return false;
+    }
+    return await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
   } catch {
-    // ignore storage errors
+    return false;
+  }
+}
+
+export async function registerBiometricCredential(
+  uid: string,
+  displayName: string
+): Promise<{ ok: true; credentialId: string } | { ok: false; error: string }> {
+  const supported = await isBiometricSupported();
+  if (!supported) {
+    return {
+      ok: false,
+      error: 'Bu cihaz veya tarayıcı yerleşik biyometrik doğrulamayı desteklemiyor.',
+    };
+  }
+  try {
+    const challenge = new Uint8Array(32);
+    crypto.getRandomValues(challenge);
+    const userBytes = new TextEncoder().encode(uid).slice(0, 64);
+    const credential = (await navigator.credentials.create({
+      publicKey: {
+        challenge,
+        rp: { name: 'SkyNet' },
+        user: {
+          id: userBytes,
+          name: displayName || uid,
+          displayName: displayName || 'SkyNet Kullanıcısı',
+        },
+        pubKeyCredParams: [
+          { type: 'public-key', alg: -7 },
+          { type: 'public-key', alg: -257 },
+        ],
+        authenticatorSelection: {
+          authenticatorAttachment: 'platform',
+          userVerification: 'required',
+          residentKey: 'preferred',
+        },
+        timeout: 60_000,
+        attestation: 'none',
+      },
+    })) as PublicKeyCredential | null;
+    if (!credential || !credential.rawId) {
+      return { ok: false, error: 'Biyometrik kayıt oluşturulamadı.' };
+    }
+    return { ok: true, credentialId: bufferToBase64Url(credential.rawId) };
+  } catch (error) {
+    const name = error instanceof Error ? error.name : '';
+    if (name === 'NotAllowedError') {
+      return { ok: false, error: 'Biyometrik doğrulama iptal edildi veya izin verilmedi.' };
+    }
+    if (name === 'SecurityError') {
+      return { ok: false, error: 'Bu pencere/alan adında biyometrik doğrulamaya tarayıcı izin vermiyor.' };
+    }
+    return { ok: false, error: 'Biyometrik doğrulama etkinleştirilemedi.' };
+  }
+}
+
+export async function verifyBiometricCredential(
+  credentialId: string
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const supported = await isBiometricSupported();
+  if (!supported) {
+    return {
+      ok: false,
+      error: 'Biyometrik doğrulama bu cihazda kullanılamıyor. PIN ile devam et.',
+    };
+  }
+  try {
+    const challenge = new Uint8Array(32);
+    crypto.getRandomValues(challenge);
+    const idBytes = base64UrlToUint8Array(credentialId);
+    const assertion = await navigator.credentials.get({
+      publicKey: {
+        challenge,
+        allowCredentials: [
+          {
+            id: idBytes as BufferSource,
+            type: 'public-key',
+          },
+        ],
+        userVerification: 'required',
+        timeout: 60_000,
+      },
+    });
+    if (!assertion) {
+      return { ok: false, error: 'Biyometrik doğrulama başarısız oldu.' };
+    }
+    return { ok: true };
+  } catch (error) {
+    const name = error instanceof Error ? error.name : '';
+    if (name === 'NotAllowedError') {
+      return { ok: false, error: 'Biyometrik doğrulama iptal edildi.' };
+    }
+    if (name === 'SecurityError') {
+      return { ok: false, error: 'Biyometrik doğrulamaya bu pencerede izin verilmiyor.' };
+    }
+    return { ok: false, error: 'Biyometrik doğrulama tamamlanamadı.' };
   }
 }
 
@@ -279,19 +557,25 @@ export function toggleMutedStoryUser(slug: string): string[] {
 }
 
 /**
- * Removes all user-scoped drafts, offline outbox entries, PIN lock state,
- * notification mute rules, and cached per-UID keys from localStorage on sign-out.
+ * Removes all user-scoped drafts, offline outbox entries, notification mute rules,
+ * and cached per-UID keys from localStorage on sign-out.
+ * Preserves the salted device lock hash / WebAuthn credential descriptor ONLY when
+ * `preserveDeviceLock` is true AND the user enabled `requireOnRelogin`.
  */
-export function clearSensitiveLocalData(): void {
+export function clearSensitiveLocalData(options?: { preserveDeviceLock?: boolean }): void {
   try {
+    const currentLock = options?.preserveDeviceLock ? getSavedPinLock() : null;
+    const keepLock = Boolean(currentLock && currentLock.requireOnRelogin !== false);
     const staticKeys = [
       DRAFTS_KEY,
       QUIET_HOURS_KEY,
-      PIN_LOCK_KEY,
       ROOM_NOTIFY_KEY,
       MUTED_STORIES_KEY,
       'skynet_offline_outbox_v1',
     ];
+    if (!keepLock) {
+      staticKeys.push(PIN_LOCK_KEY);
+    }
     for (const key of staticKeys) {
       window.localStorage.removeItem(key);
     }
@@ -314,5 +598,6 @@ export function clearSensitiveLocalData(): void {
     // ignore storage errors
   }
 }
+
 
 

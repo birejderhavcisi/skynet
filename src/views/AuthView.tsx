@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  Fingerprint,
   Lock,
   LogOut,
   Mail,
@@ -13,6 +14,7 @@ import {
   User as UserIcon,
 } from 'lucide-react';
 import { SkyNetLogo } from '../components/SkyNetLogo';
+import { hasConfiguredBiometric, hasConfiguredPin, type PinLockState } from '../utils/preferences';
 
 type AuthTab = 'login' | 'signup' | 'reset';
 
@@ -34,6 +36,10 @@ interface AuthViewProps {
   authBusy?: boolean;
   authError?: string | null;
   authSuccess?: string | null;
+  deviceLock?: PinLockState | null;
+  deviceLockVerified?: boolean;
+  onRequestDeviceUnlock?: () => void;
+  onClearDeviceLock?: () => void;
 }
 
 export function AuthView({
@@ -49,6 +55,10 @@ export function AuthView({
   authBusy = false,
   authError,
   authSuccess,
+  deviceLock = null,
+  deviceLockVerified = false,
+  onRequestDeviceUnlock,
+  onClearDeviceLock,
 }: AuthViewProps) {
   const [tab, setTab] = useState<AuthTab>('login');
   const [name, setName] = useState('');
@@ -59,6 +69,13 @@ export function AuthView({
   const [showPassword, setShowPassword] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [resendCooldown, setResendCooldown] = useState(0);
+  const [clearLockConfirm, setClearLockConfirm] = useState(false);
+
+  const hasDevicePin = hasConfiguredPin(deviceLock);
+  const hasDeviceBio = hasConfiguredBiometric(deviceLock);
+  const showDeviceLockCard = Boolean(
+    deviceLock && deviceLock.requireOnRelogin !== false && (hasDevicePin || hasDeviceBio) && tab === 'login'
+  );
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -239,6 +256,81 @@ export function AuthView({
               </p>
             </div>
           </div>
+
+          {/* Device Lock Quick Entry Card (retained after sign-out when requireOnRelogin is enabled) */}
+          {showDeviceLockCard && onRequestDeviceUnlock && (
+            <div className="rounded-[24px] bg-surface-container border border-primary/40 p-4 sm:p-5 flex flex-col gap-3 shadow-2xl">
+              <div className="flex items-start gap-3">
+                <span className="w-10 h-10 rounded-full bg-primary/15 border border-primary/40 text-primary flex items-center justify-center shrink-0">
+                  {hasDeviceBio ? <Fingerprint className="w-5 h-5" /> : <Lock className="w-5 h-5" />}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[14px] font-semibold text-white">
+                    {deviceLockVerified ? 'Cihaz Kilidi Doğrulandı' : 'PIN / Biyometrik ile Giriş'}
+                  </p>
+                  <p className="text-[12px] text-on-surface-variant leading-relaxed mt-0.5">
+                    {deviceLockVerified
+                      ? 'Güvenli bulut oturumunu tamamlamak için aşağıdan hesabına giriş yap.'
+                      : 'Bu cihazda kayıtlı kilit aktif. Doğruladıktan sonra Google veya e-posta ile oturumun yenilenir.'}
+                  </p>
+                </div>
+              </div>
+
+              {!deviceLockVerified && (
+                <button
+                  type="button"
+                  onClick={onRequestDeviceUnlock}
+                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-full bg-primary hover:bg-primary-hover text-white text-[13px] font-semibold active:scale-[0.98] transition-all cursor-pointer"
+                >
+                  {hasDeviceBio ? <Fingerprint className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+                  <span>
+                    {hasDeviceBio && hasDevicePin
+                      ? 'Biyometrik veya PIN ile Doğrula'
+                      : hasDeviceBio
+                        ? 'Biyometrik ile Doğrula'
+                        : 'PIN ile Doğrula'}
+                  </span>
+                </button>
+              )}
+
+              {onClearDeviceLock && (
+                clearLockConfirm ? (
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-outline-variant/60">
+                    <span className="text-[11px] text-on-surface-variant">
+                      Bu cihazdaki kilit temizlensin mi?
+                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setClearLockConfirm(false)}
+                        className="text-[11px] text-on-surface-variant hover:text-white cursor-pointer"
+                      >
+                        Vazgeç
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setClearLockConfirm(false);
+                          onClearDeviceLock();
+                        }}
+                        className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                      >
+                        Temizle
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setClearLockConfirm(true)}
+                    className="self-center text-[11px] text-on-surface-variant hover:text-white cursor-pointer"
+                  >
+                    Farklı hesap / bu cihazdaki kilidi kaldır
+                  </button>
+                )
+              )}
+            </div>
+          )}
 
           {/* Auth Card */}
           <div className="rounded-[28px] bg-surface-container border border-outline-variant p-5 sm:p-6 flex flex-col gap-4 shadow-2xl">
