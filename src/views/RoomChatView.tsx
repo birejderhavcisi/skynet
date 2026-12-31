@@ -166,7 +166,7 @@ interface RoomChatViewProps {
   onEditMessage?: (roomId: string, msgId: string, newText: string) => void;
   onDeleteMessage?: (roomId: string, msgId: string) => void;
   onDeleteMessageForMe?: (roomId: string, msgId: string) => void;
-  onPinMessage?: (roomId: string, pinned: PinnedMessageSummary | null) => void;
+  onPinMessage?: (roomId: string, pinned: PinnedMessageSummary | null, removeId?: string) => void;
   onVotePoll: (roomId: string, msgId: string, optionIndex: number) => void;
   onOpenPollModal: () => void;
   onInviteMember?: (roomId: string, member: CloudDirectoryUser) => void;
@@ -385,6 +385,7 @@ export function RoomChatView({
   const [mentionIdx, setMentionIdx] = useState(0);
   const [mentionDismissedToken, setMentionDismissedToken] = useState<string | null>(null);
   const [heartBurstMsgId, setHeartBurstMsgId] = useState<string | null>(null);
+  const [pinnedListOpen, setPinnedListOpen] = useState(false);
 
   const mentionToken = getMentionQueryAtCursor(text, cursorPos);
   const mentionTokenKey = mentionToken ? `${mentionToken.start}:${mentionToken.query}` : null;
@@ -874,6 +875,12 @@ export function RoomChatView({
   const visibleMessages = unblockedMessages;
 
   const pinnedMessage = room.pinnedMessage ?? null;
+  const pinnedList =
+    room.pinnedMessages && room.pinnedMessages.length > 0
+      ? room.pinnedMessages
+      : pinnedMessage
+        ? [pinnedMessage]
+        : [];
   const resolvedIsOwner = isOwner || (Boolean(currentUid) && room.ownerId === currentUid);
   const resolvedIsModerator =
     !resolvedIsOwner &&
@@ -1176,30 +1183,40 @@ export function RoomChatView({
           </div>
         )}
 
-        {/* Per-Room Pinned Message Banner (Only shown when a message is pinned in this room) */}
-        {pinnedMessage && (
+        {/* Per-Room Pinned Message Banner (supports viewing full list of pinned messages) */}
+        {pinnedList.length > 0 && (
           <div className="skynet-dropdown-in px-4 sm:px-6 py-2 bg-surface-container/80 border-t border-outline-variant flex items-center justify-between gap-2">
             <button
               type="button"
-              onClick={() => scrollToMessage(pinnedMessage.id)}
+              onClick={() => scrollToMessage(pinnedList[0].id)}
               className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
             >
               <Pin className="w-3.5 h-3.5 text-highlight-yellow shrink-0" />
               <p className="text-[12px] text-on-surface-variant truncate">
-                <span className="font-semibold text-white">{pinnedMessage.authorName}:</span>{' '}
-                {pinnedMessage.text}
+                <span className="font-semibold text-white">{pinnedList[0].authorName}:</span>{' '}
+                {pinnedList[0].text}
               </p>
             </button>
-            {onPinMessage && (
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={() => onPinMessage(room.id, null)}
-                aria-label="Sabitlemeyi kaldır"
-                className="w-7 h-7 rounded-full flex items-center justify-center text-on-surface-variant hover:text-white hover:bg-surface-container-high shrink-0 cursor-pointer"
+                onClick={() => setPinnedListOpen(true)}
+                aria-label="Sabitlenen mesajları listele"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-high border border-outline-variant hover:border-highlight-yellow/60 text-[11px] font-semibold text-highlight-yellow tabular-nums cursor-pointer"
               >
-                <X className="w-3.5 h-3.5" />
+                <span>Tümü ({pinnedList.length})</span>
               </button>
-            )}
+              {onPinMessage && (
+                <button
+                  type="button"
+                  onClick={() => onPinMessage(room.id, null, pinnedList[0].id)}
+                  aria-label="Sabitlemeyi kaldır"
+                  className="w-7 h-7 rounded-full flex items-center justify-center text-on-surface-variant hover:text-white hover:bg-surface-container-high shrink-0 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
         )}
       </header>
@@ -1305,7 +1322,7 @@ export function RoomChatView({
                 );
               }
 
-              const isPinned = pinnedMessage?.id === msg.id;
+              const isPinned = pinnedList.some((p) => p.id === msg.id);
               const isHighlighted = highlightedId === msg.id;
 
               if (msg.type === 'poll' && msg.pollOptions) {
@@ -1724,7 +1741,16 @@ export function RoomChatView({
                       {msg.edited ? ' · düzenlendi' : ''}
                     </span>
                     {isMe &&
-                      (!msg.createdAtMs ? (
+                      (msg.pendingOffline ? (
+                        <span
+                          className="inline-flex items-center gap-1 text-highlight-yellow"
+                          aria-label="Çevrimdışı sırada"
+                          title="Bağlantı gelince otomatik gönderilecek"
+                        >
+                          <Clock className="w-3.5 h-3.5 shrink-0" />
+                          <span>Sırada</span>
+                        </span>
+                      ) : !msg.createdAtMs ? (
                         <Check
                           className="w-3.5 h-3.5 text-on-surface-variant"
                           aria-label="Gönderiliyor"
@@ -3135,7 +3161,7 @@ export function RoomChatView({
       {menuMessage && (
         <MessageActionSheet
           message={menuMessage}
-          isPinned={pinnedMessage?.id === menuMessage.id}
+          isPinned={pinnedList.some((p) => p.id === menuMessage.id)}
           isStarred={Boolean(starredMessageIds?.has(menuMessage.id))}
           canEdit={menuMessage.sender === 'me' && menuMessage.type === 'text' && Boolean(onEditMessage)}
           canDelete={Boolean(onDeleteMessage || onDeleteMessageForMe)}
@@ -3150,8 +3176,8 @@ export function RoomChatView({
           }
           onPinToggle={() => {
             if (!onPinMessage) return;
-            if (pinnedMessage?.id === menuMessage.id) {
-              onPinMessage(room.id, null);
+            if (pinnedList.some((p) => p.id === menuMessage.id)) {
+              onPinMessage(room.id, null, menuMessage.id);
             } else {
               onPinMessage(room.id, {
                 id: menuMessage.id,
@@ -3318,6 +3344,77 @@ export function RoomChatView({
           }}
           onSend={handleSendPendingImages}
         />
+      )}
+      {/* Pinned Messages List Modal */}
+      {pinnedListOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Sabitlenen Mesajlar"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPinnedListOpen(false);
+          }}
+          className="skynet-backdrop-in fixed inset-0 z-[65] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="skynet-modal-in w-full max-w-md max-h-[75dvh] rounded-[28px] bg-surface-elevated border border-outline-variant p-5 flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Pin className="w-4 h-4 text-highlight-yellow" />
+                <h2 className="text-[16px] font-semibold text-white">
+                  Sabitlenen Mesajlar ({pinnedList.length})
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPinnedListOpen(false)}
+                aria-label="Kapat"
+                className="w-8 h-8 rounded-full bg-surface-container border border-outline-variant flex items-center justify-center text-on-surface-variant hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {pinnedList.length === 0 ? (
+              <p className="text-[13px] text-on-surface-variant text-center py-6">
+                Bu odada henüz sabitlenmiş mesaj yok.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-2 overflow-y-auto pr-1">
+                {pinnedList.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-start justify-between gap-2.5 p-3 rounded-[18px] bg-surface-container border border-outline-variant"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPinnedListOpen(false);
+                        scrollToMessage(item.id);
+                      }}
+                      className="min-w-0 flex-1 text-left cursor-pointer"
+                    >
+                      <p className="text-[12px] font-semibold text-highlight-yellow truncate">
+                        {item.authorName}
+                      </p>
+                      <p className="text-[13px] text-white/90 line-clamp-3 mt-0.5">
+                        {item.text || 'Mesaj'}
+                      </p>
+                    </button>
+                    {onPinMessage && (
+                      <button
+                        type="button"
+                        onClick={() => onPinMessage(room.id, null, item.id)}
+                        aria-label="Sabitlemeyi kaldır"
+                        className="w-8 h-8 rounded-full bg-surface-container-high border border-outline-variant hover:border-primary text-on-surface-variant hover:text-white flex items-center justify-center shrink-0 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

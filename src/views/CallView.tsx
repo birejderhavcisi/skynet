@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Check,
   MessageCircle,
   Mic,
   MicOff,
@@ -8,6 +9,7 @@ import {
   PhoneOff,
   RefreshCw,
   Send,
+  SlidersHorizontal,
   Video,
   VideoOff,
   Volume1,
@@ -91,6 +93,17 @@ export function CallView({
   const [rttMs, setRttMs] = useState<number | null>(null);
   const [isReconnecting, setIsReconnecting] = useState(false);
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
+  const [devicesOpen, setDevicesOpen] = useState(false);
+  const [audioInputs, setAudioInputs] = useState<MediaDeviceInfo[]>([]);
+  const [audioOutputs, setAudioOutputs] = useState<MediaDeviceInfo[]>([]);
+  const [selectedMicId, setSelectedMicId] = useState<string>('');
+  const [selectedSpeakerId, setSelectedSpeakerId] = useState<string>('');
+  const selectedSpeakerIdRef = useRef<string>('');
+  selectedSpeakerIdRef.current = selectedSpeakerId;
+  const sinkSupported =
+    typeof HTMLMediaElement !== 'undefined' &&
+    typeof (HTMLMediaElement.prototype as HTMLMediaElement & { setSinkId?: unknown }).setSinkId ===
+      'function';
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const iceRestartAttemptsRef = useRef(0);
   const manualReconnectRef = useRef<(() => Promise<boolean>) | null>(null);
@@ -309,12 +322,13 @@ export function CallView({
           }
           if (canSetSink || typeof ctx.setSinkId === 'function') {
             void findAudioOutputDevices().then(({ speakerId }) => {
-              if (!speakerId) return;
+              const targetId = selectedSpeakerIdRef.current || speakerId;
+              if (!targetId) return;
               if (typeof ctx.setSinkId === 'function') {
-                void ctx.setSinkId(speakerId).catch(() => {});
+                void ctx.setSinkId(targetId).catch(() => {});
               }
               if (canSetSink) {
-                void audioEl.setSinkId!(speakerId).catch(() => {});
+                void audioEl.setSinkId!(targetId).catch(() => {});
               }
             });
           }
@@ -356,8 +370,9 @@ export function CallView({
 
     if (canSetSink) {
       void findAudioOutputDevices().then(({ speakerId }) => {
-        if (speakerId && speakerRef.current) {
-          void audioEl.setSinkId!(speakerId).catch(() => {});
+        const targetId = selectedSpeakerIdRef.current || speakerId;
+        if (targetId && speakerRef.current) {
+          void audioEl.setSinkId!(targetId).catch(() => {});
         }
       });
     }
@@ -372,6 +387,112 @@ export function CallView({
     speakerRef.current = nextSpeaker;
     setSpeaker(nextSpeaker);
     applyAudioRouting(nextSpeaker, true);
+  };
+
+  const refreshAudioDevices = async () => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const inputs = devices.filter((d) => d.kind === 'audioinput' && d.deviceId);
+      const outputs = devices.filter((d) => d.kind === 'audiooutput' && d.deviceId);
+      setAudioInputs(inputs);
+      setAudioOutputs(outputs);
+      const currentMicId = localStreamRef.current?.getAudioTracks()[0]?.getSettings?.().deviceId;
+      if (currentMicId) {
+        setSelectedMicId(currentMicId);
+      } else if (!selectedMicId && inputs[0]?.deviceId) {
+        setSelectedMicId(inputs[0].deviceId);
+      }
+      if (!selectedSpeakerId && outputs[0]?.deviceId) {
+        setSelectedSpeakerId(outputs[0].deviceId);
+      }
+    } catch {
+      // ignore enumeration errors
+    }
+  };
+
+  useEffect(() => {
+    if (!devicesOpen) return;
+    void refreshAudioDevices();
+    const md = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
+    if (!md?.addEventListener) return;
+    const onDeviceChange = () => {
+      void refreshAudioDevices();
+    };
+    md.addEventListener('devicechange', onDeviceChange);
+    return () => {
+      md.removeEventListener('devicechange', onDeviceChange);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [devicesOpen]);
+
+  const switchMicrophone = async (deviceId: string) => {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      onShowToast('Tarayıcı mikrofon seçimini desteklemiyor.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { deviceId: { exact: deviceId } },
+      });
+      const newTrack = stream.getAudioTracks()[0];
+      if (!newTrack) {
+        stream.getTracks().forEach((t) => t.stop());
+        onShowToast('Seçilen mikrofon kullanılamıyor.');
+        return;
+      }
+      newTrack.enabled = !muted;
+      const sender = pcRef.current?.getSenders().find((s) => s.track?.kind === 'audio');
+      if (sender) {
+        await sender.replaceTrack(newTrack);
+      }
+      const localStream = localStreamRef.current;
+      if (localStream) {
+        localStream.getAudioTracks().forEach((t) => {
+          localStream.removeTrack(t);
+          t.stop();
+        });
+        localStream.addTrack(newTrack);
+      }
+      setSelectedMicId(deviceId);
+      onShowToast('Mikrofon değiştirildi');
+    } catch {
+      onShowToast('Mikrofon değiştirilemedi.');
+    }
+  };
+
+  const switchSpeaker = async (deviceId: string) => {
+    const audioEl = remoteAudioRef.current as
+      | (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> })
+      | null;
+    const ctx = audioBoostCtxRef.current as
+      | (AudioContext & { setSinkId?: (id: string) => Promise<void> })
+      | null;
+    const canAudioSink = Boolean(audioEl && typeof audioEl.setSinkId === 'function');
+    const canCtxSink = Boolean(ctx && typeof ctx.setSinkId === 'function');
+    if (!canAudioSink && !canCtxSink) {
+      onShowToast('Bu tarayıcı ses çıkışı seçimini desteklemiyor.');
+      return;
+    }
+    try {
+      if (canAudioSink && audioEl) {
+        await audioEl.setSinkId!(deviceId);
+      }
+      if (canCtxSink && ctx) {
+        await ctx.setSinkId!(deviceId).catch(() => {});
+      }
+      setSelectedSpeakerId(deviceId);
+      selectedSpeakerIdRef.current = deviceId;
+      if (!speakerRef.current) {
+        speakerRef.current = true;
+        setSpeaker(true);
+        if (audioEl) audioEl.muted = false;
+        setOutputRouteMode('speaker');
+      }
+      onShowToast('Ses çıkışı değiştirildi');
+    } catch {
+      onShowToast('Ses çıkışı değiştirilemedi.');
+    }
   };
 
   useEffect(() => {
@@ -1732,6 +1853,89 @@ export function CallView({
               .join(' · ')}
           </div>
         )}
+        {devicesOpen && (
+          <div
+            role="dialog"
+            aria-label="Ses cihazları"
+            className="w-full max-w-xs rounded-2xl bg-[#111]/95 backdrop-blur-xl border border-white/15 p-3.5 shadow-2xl space-y-3 text-left"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-[13px] font-semibold text-white">Ses Cihazları</span>
+              <button
+                type="button"
+                onClick={() => setDevicesOpen(false)}
+                aria-label="Cihaz menüsünü kapat"
+                className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 text-white/80 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-white/50">
+                Mikrofon
+              </p>
+              {audioInputs.length === 0 ? (
+                <p className="text-[12px] text-white/55 px-2 py-1">Mikrofon bulunamadı</p>
+              ) : (
+                <div className="max-h-28 overflow-y-auto space-y-1">
+                  {audioInputs.map((dev, idx) => {
+                    const active = selectedMicId === dev.deviceId;
+                    return (
+                      <button
+                        key={dev.deviceId}
+                        type="button"
+                        onClick={() => void switchMicrophone(dev.deviceId)}
+                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[12px] text-left transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-primary/25 text-white border border-primary/40'
+                            : 'bg-white/5 hover:bg-white/10 text-white/85 border border-transparent'
+                        }`}
+                      >
+                        <span className="truncate">{dev.label || `Mikrofon ${idx + 1}`}</span>
+                        {active && <Check className="w-3.5 h-3.5 text-primary shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-white/50">
+                Ses Çıkışı (Hoparlör)
+              </p>
+              {!sinkSupported ? (
+                <p className="text-[12px] text-white/55 px-2 py-1">
+                  Bu tarayıcı manuel hoparlör seçimini desteklemiyor.
+                </p>
+              ) : audioOutputs.length === 0 ? (
+                <p className="text-[12px] text-white/55 px-2 py-1">Ses çıkışı bulunamadı</p>
+              ) : (
+                <div className="max-h-28 overflow-y-auto space-y-1">
+                  {audioOutputs.map((dev, idx) => {
+                    const active = selectedSpeakerId === dev.deviceId;
+                    return (
+                      <button
+                        key={dev.deviceId}
+                        type="button"
+                        onClick={() => void switchSpeaker(dev.deviceId)}
+                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[12px] text-left transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-primary/25 text-white border border-primary/40'
+                            : 'bg-white/5 hover:bg-white/10 text-white/85 border border-transparent'
+                        }`}
+                      >
+                        <span className="truncate">{dev.label || `Hoparlör ${idx + 1}`}</span>
+                        {active && <Check className="w-3.5 h-3.5 text-primary shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
         <div className="flex items-center gap-3 sm:gap-4 px-5 py-3.5 rounded-full bg-black/55 backdrop-blur-xl border border-white/15">
           <button
             type="button"
@@ -1816,6 +2020,20 @@ export function CallView({
             ) : (
               <VolumeX className="w-5 h-5" />
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setDevicesOpen((v) => !v)}
+            aria-label="Ses cihazlarını seç"
+            title="Mikrofon ve hoparlör seçimi"
+            className={`w-12 h-12 rounded-full flex items-center justify-center active:scale-95 transition-all cursor-pointer ${
+              devicesOpen
+                ? 'bg-primary text-white'
+                : 'bg-white/15 text-white hover:bg-white/25'
+            }`}
+          >
+            <SlidersHorizontal className="w-5 h-5" />
           </button>
 
           {onSendMessage && (

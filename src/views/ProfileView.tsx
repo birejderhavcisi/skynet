@@ -14,6 +14,7 @@ import {
   ImagePlus,
   KeyRound,
   Laptop,
+  Link2,
   Lock,
   LogOut,
   Moon,
@@ -43,6 +44,13 @@ import type {
 } from '../types';
 import type { CloudDirectoryUser } from '../components/modals/NewChatModal';
 import { Header } from '../components/Header';
+import {
+  computeTimedMuteUntilMs,
+  formatMuteUntilLabel,
+  isTimedMuteActive,
+  normalizeInterestTags,
+  normalizeProfileUrl,
+} from '../utils/chatLogic';
 import { PWAInstallButton } from '../components/PWAUI';
 import { SafeImage } from '../components/SkyNetLogo';
 import { compressImageToDataUrl } from '../utils/image';
@@ -206,13 +214,19 @@ export function ProfileView({
   const [draftName, setDraftName] = useState(profile.name);
   const [draftBio, setDraftBio] = useState(profile.bio);
   const [draftAvatar, setDraftAvatar] = useState(profile.avatar);
+  const [draftProfileLink, setDraftProfileLink] = useState(profile.profileLink || '');
+  const [draftInterestsText, setDraftInterestsText] = useState((profile.interests ?? []).join(', '));
   const [nameError, setNameError] = useState<string | null>(null);
+  const [linkError, setLinkError] = useState<string | null>(null);
 
   const openEdit = () => {
     setDraftName(profile.name);
     setDraftBio(profile.bio);
     setDraftAvatar(profile.avatar);
+    setDraftProfileLink(profile.profileLink || '');
+    setDraftInterestsText((profile.interests ?? []).join(', '));
     setNameError(null);
+    setLinkError(null);
     setEditOpen(true);
   };
 
@@ -223,11 +237,24 @@ export function ProfileView({
       setNameError('İsim boş bırakılamaz.');
       return;
     }
+    const rawLink = draftProfileLink.trim();
+    let safeLink = '';
+    if (rawLink) {
+      const normalized = normalizeProfileUrl(rawLink);
+      if (!normalized) {
+        setLinkError('Geçerli bir web bağlantısı gir (ör. github.com/ad).');
+        return;
+      }
+      safeLink = normalized;
+    }
     setNameError(null);
+    setLinkError(null);
     onUpdateProfile({
       name: cleanName,
       bio: draftBio.trim(),
       avatar: draftAvatar,
+      profileLink: safeLink,
+      interests: normalizeInterestTags(draftInterestsText),
     });
     setEditOpen(false);
     onShowToast('Profil güncellendi');
@@ -289,6 +316,34 @@ export function ProfileView({
                 <p className="text-[12px] text-white/75 truncate mt-0.5">
                   {profile.bio}
                 </p>
+                {(() => {
+                  const safeUrl = normalizeProfileUrl(profile.profileLink);
+                  const tags = profile.interests ?? [];
+                  if (!safeUrl && tags.length === 0) return null;
+                  return (
+                    <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                      {safeUrl && (
+                        <a
+                          href={safeUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-background/80 border border-outline-variant hover:border-primary text-[11px] font-medium text-primary truncate max-w-[200px]"
+                        >
+                          <Link2 className="w-3 h-3 shrink-0" />
+                          <span className="truncate">{safeUrl.replace(/^https?:\/\/(www\.)?/i, '')}</span>
+                        </a>
+                      )}
+                      {tags.map((tag) => (
+                        <span
+                          key={tag}
+                          className="px-2 py-0.5 rounded-full bg-background/70 border border-outline-variant text-[11px] text-white/80"
+                        >
+                          #{tag}
+                        </span>
+                      ))}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
 
@@ -556,7 +611,11 @@ export function ProfileView({
                     </p>
                     <p className="text-[12px] text-on-surface-variant truncate">
                       {profile.notificationsEnabled ? 'Bildirimler açık' : 'Bildirimler kapalı'}
-                      {quietHours.enabled ? ` · Sessiz (${quietHours.start}-${quietHours.end})` : ''}
+                      {isTimedMuteActive(quietHours.mutedUntilMs)
+                        ? ` · ${formatMuteUntilLabel(quietHours.mutedUntilMs)}`
+                        : quietHours.enabled
+                          ? ` · Sessiz (${quietHours.start}-${quietHours.end})`
+                          : ''}
                     </p>
                   </div>
                 </div>
@@ -745,6 +804,50 @@ export function ProfileView({
                           </label>
                         </div>
                       )}
+                      <div className="pt-2 border-t border-outline-variant/60 flex flex-col gap-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[12px] font-medium text-white/90">
+                            Hızlı Süreli Susturma
+                          </span>
+                          {isTimedMuteActive(quietHours.mutedUntilMs) && (
+                            <span className="text-[11px] font-medium text-highlight-yellow tabular-nums">
+                              {formatMuteUntilLabel(quietHours.mutedUntilMs)}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {([
+                            { id: '1h', label: '1 saat' },
+                            { id: '8h', label: '8 saat' },
+                            { id: 'morning', label: 'Sabaha kadar' },
+                          ] as const).map((preset) => (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              onClick={() => {
+                                const until = computeTimedMuteUntilMs(preset.id);
+                                onChangeQuietHours({ ...quietHours, mutedUntilMs: until });
+                                onShowToast(`Bildirimler ${preset.label} susturuldu`);
+                              }}
+                              className="px-3 py-1.5 rounded-full bg-background border border-outline-variant hover:border-primary text-[11px] font-semibold text-white transition-colors cursor-pointer"
+                            >
+                              {preset.label}
+                            </button>
+                          ))}
+                          {isTimedMuteActive(quietHours.mutedUntilMs) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onChangeQuietHours({ ...quietHours, mutedUntilMs: undefined });
+                                onShowToast('Süreli sessiz mod kapatıldı');
+                              }}
+                              className="px-3 py-1.5 rounded-full bg-primary/15 border border-primary/40 hover:bg-primary text-[11px] font-semibold text-primary hover:text-white transition-colors cursor-pointer"
+                            >
+                              Kaldır
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1721,6 +1824,46 @@ export function ProfileView({
                   value={draftBio}
                   onChange={(e) => setDraftBio(e.target.value)}
                   className="w-full rounded-full bg-surface-container border border-outline-variant px-4 py-3 text-[13px] text-white focus:outline-none focus:border-primary"
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor="edit-link"
+                  className="text-[12px] text-on-surface-variant px-1"
+                >
+                  Kişisel Bağlantı (isteğe bağlı)
+                </label>
+                <input
+                  id="edit-link"
+                  type="text"
+                  maxLength={200}
+                  value={draftProfileLink}
+                  onChange={(e) => {
+                    setDraftProfileLink(e.target.value);
+                    if (linkError) setLinkError(null);
+                  }}
+                  placeholder="ör. github.com/kullanici"
+                  className="w-full rounded-full bg-surface-container border border-outline-variant px-4 py-3 text-[13px] text-white placeholder:text-on-surface-variant focus:outline-none focus:border-primary"
+                />
+                {linkError && (
+                  <span className="text-[11px] text-primary px-2">{linkError}</span>
+                )}
+              </div>
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor="edit-interests"
+                  className="text-[12px] text-on-surface-variant px-1"
+                >
+                  İlgi Alanları (virgülle ayır, en fazla 8)
+                </label>
+                <input
+                  id="edit-interests"
+                  type="text"
+                  maxLength={200}
+                  value={draftInterestsText}
+                  onChange={(e) => setDraftInterestsText(e.target.value)}
+                  placeholder="ör. Müzik, Oyun, Kod, Fotoğraf"
+                  className="w-full rounded-full bg-surface-container border border-outline-variant px-4 py-3 text-[13px] text-white placeholder:text-on-surface-variant focus:outline-none focus:border-primary"
                 />
               </div>
               <button

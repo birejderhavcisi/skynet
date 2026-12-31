@@ -621,6 +621,103 @@ export function classifyCallQuality(
   return 'good';
 }
 
+/**
+ * Safely validates and normalizes a personal profile link to https/http, rejecting dangerous schemes.
+ */
+export function normalizeProfileUrl(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^(javascript|data|vbscript|file):/i.test(trimmed)) return null;
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    if (!parsed.hostname || !parsed.hostname.includes('.')) return null;
+    return parsed.href.slice(0, 200);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Normalizes interest tags (strips leading #, trims, deduplicates case-insensitively, caps at 8 tags x 24 chars).
+ */
+export function normalizeInterestTags(raw: string[] | string | undefined): string[] {
+  if (!raw) return [];
+  const items = Array.isArray(raw) ? raw : raw.split(/[,;\n]+/);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of items) {
+    const cleaned = item.trim().replace(/^#+/, '').replace(/\s+/g, ' ').slice(0, 24);
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(cleaned);
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
+/**
+ * Computes an expiration timestamp for quick timed mute presets ('1h' | '8h' | 'morning').
+ */
+export function computeTimedMuteUntilMs(
+  preset: '1h' | '8h' | 'morning',
+  nowMs = Date.now()
+): number {
+  if (preset === '1h') return nowMs + 60 * 60 * 1000;
+  if (preset === '8h') return nowMs + 8 * 60 * 60 * 1000;
+  const next = new Date(nowMs);
+  next.setMinutes(0, 0, 0);
+  if (next.getHours() >= 8) {
+    next.setDate(next.getDate() + 1);
+  }
+  next.setHours(8);
+  return next.getTime();
+}
+
+export function isTimedMuteActive(untilMs: number | undefined, nowMs = Date.now()): boolean {
+  return typeof untilMs === 'number' && Number.isFinite(untilMs) && untilMs > nowMs;
+}
+
+export function formatMuteUntilLabel(untilMs: number | undefined, nowMs = Date.now()): string {
+  if (!isTimedMuteActive(untilMs, nowMs) || !untilMs) return '';
+  const diffMin = Math.max(1, Math.round((untilMs - nowMs) / 60000));
+  if (diffMin < 60) return `${diffMin} dk kaldı`;
+  const d = new Date(untilMs);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}’e kadar sessizde`;
+}
+
+/**
+ * Inserts/promotes a pinned message in a bounded room pinned list (newest first, deduplicated by id).
+ */
+export function mergePinnedMessages<T extends { id: string }>(
+  current: T[] | undefined,
+  next: T,
+  maxItems = 10
+): T[] {
+  const rest = (current ?? []).filter((item) => item.id !== next.id);
+  return [next, ...rest].slice(0, maxItems);
+}
+
+export function removePinnedMessage<T extends { id: string }>(
+  current: T[] | undefined,
+  msgId: string
+): T[] {
+  return (current ?? []).filter((item) => item.id !== msgId);
+}
+
+/**
+ * Filters call history to missed and declined calls only.
+ */
+export function filterMissedCalls<T extends { status: string }>(calls: T[]): T[] {
+  return calls.filter((c) => c.status === 'missed' || c.status === 'declined');
+}
+
 
 
 

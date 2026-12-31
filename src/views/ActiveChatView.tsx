@@ -1444,7 +1444,16 @@ export function ActiveChatView({
                       {msg.edited ? ' · düzenlendi' : ''}
                     </span>
                     {isMe && (
-                      !msg.createdAtMs ? (
+                      msg.pendingOffline ? (
+                        <span
+                          className="inline-flex items-center gap-1 text-highlight-yellow"
+                          aria-label="Çevrimdışı sırada"
+                          title="Bağlantı gelince otomatik gönderilecek"
+                        >
+                          <Clock className="w-3.5 h-3.5 shrink-0" />
+                          <span>Sırada</span>
+                        </span>
+                      ) : !msg.createdAtMs ? (
                         <Check
                           className="w-3.5 h-3.5 text-on-surface-variant"
                           aria-label="Gönderiliyor"

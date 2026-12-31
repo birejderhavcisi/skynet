@@ -11,6 +11,8 @@ import {
   type User,
 } from 'firebase/auth';
 import { auth, googleProvider, testConnection } from '../lib/firebase';
+import { clearOutbox } from '../utils/offlineOutbox';
+import { clearSensitiveLocalData } from '../utils/preferences';
 
 function mapAuthErrorToTurkish(error: unknown, fallback: string): string {
   const code =
@@ -253,6 +255,8 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       await signOut(auth);
       setEmailVerified(false);
     } finally {
+      clearOutbox();
+      clearSensitiveLocalData();
       setAuthBusy(false);
     }
   }, []);

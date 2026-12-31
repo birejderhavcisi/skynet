@@ -47,6 +47,15 @@
         "hideLastSeen": {
           "type": "boolean"
         },
+        "profileLink": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "interests": {
+          "type": "array",
+          "items": { "type": "string", "maxLength": 24 },
+          "maxItems": 8
+        },
         "lastSeenAt": {
           "type": "string",
           "format": "date-time"
@@ -242,6 +251,11 @@
         "pinnedMessage": {
           "type": "object",
           "description": "Optional pinned message summary for this specific room."
+        },
+        "pinnedMessages": {
+          "type": "array",
+          "description": "Optional bounded list of pinned message summaries (up to 10).",
+          "maxItems": 10
         },
         "createdAt": {
           "type": "string",

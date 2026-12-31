@@ -144,6 +144,7 @@ import {
 import {
   applyAccentTheme,
   clearPinLock,
+  clearSensitiveLocalData,
   getChatWallpaperClass,
   getMutedStoryUsers,
   getSavedAccentTheme,
@@ -169,9 +170,19 @@ import {
   isPeerBlocked,
   isQuietHoursActive,
   isStoryActive,
+  isTimedMuteActive,
+  mergePinnedMessages,
+  removePinnedMessage,
   toggleUserReaction,
   validateRoomJoinCode,
 } from './utils/chatLogic';
+import {
+  clearOutbox,
+  enqueueOutboxItem,
+  isLikelyOfflineError,
+  loadOutbox,
+  removeOutboxItem,
+} from './utils/offlineOutbox';
 import {
   downloadTextFile,
   formatBulkBackupAsJson,
@@ -389,6 +400,13 @@ export default function App() {
   activeContactSlugRef.current = activeContactSlug;
   const notificationsEnabledRef = useRef(profile.notificationsEnabled);
   notificationsEnabledRef.current = profile.notificationsEnabled;
+  const quietHoursRef = useRef(quietHours);
+  quietHoursRef.current = quietHours;
+  const profileRef = useRef(profile);
+  profileRef.current = profile;
+  const dmThreadsRef = useRef(dmThreads);
+  dmThreadsRef.current = dmThreads;
+  const outboxFlushingRef = useRef(false);
   const alertsAllowedRef = useRef(true);
   alertsAllowedRef.current =
     profile.notificationsEnabled &&
@@ -517,6 +535,12 @@ export default function App() {
       setActiveChatId('');
       setActiveRoomId('');
       setActiveContactSlug('');
+      setDrafts({});
+      setPinLockState(null);
+      setIsAppLocked(false);
+      setQuietHours({ enabled: false, start: '23:00', end: '08:00' });
+      setRoomNotifyModes({});
+      setMutedStoryUsers([]);
       setHistory([]);
       setRoute('auth');
       return;
@@ -689,7 +713,11 @@ export default function App() {
               ...uPrev,
               [r.id]: (uPrev[r.id] ?? 0) + 1,
             }));
-            if (shouldAlertRoom && alertsAllowedRef.current) {
+            if (
+              shouldAlertRoom &&
+              alertsAllowedRef.current &&
+              !isTimedMuteActive(quietHoursRef.current.mutedUntilMs)
+            ) {
               const notifId = `room-${r.id}-${currentMs}`;
               if (
                 !seenNotifIdsRef.current?.has(notifId) &&
@@ -854,7 +882,11 @@ export default function App() {
                 ...uPrev,
                 [t.id]: (uPrev[t.id] ?? 0) + 1,
               }));
-              if (!isMuted && alertsAllowedRef.current) {
+              if (
+                !isMuted &&
+                alertsAllowedRef.current &&
+                !isTimedMuteActive(quietHoursRef.current.mutedUntilMs)
+              ) {
                 const notifId = `dm-${t.id}-${msgMs}`;
                 if (
                   !seenNotifIdsRef.current?.has(notifId) &&
@@ -921,7 +953,12 @@ export default function App() {
         items.forEach((n) => {
           if (seenNotifIdsRef.current?.has(n.id)) return;
           seenNotifIdsRef.current?.add(n.id);
-          if (!n.unread || !alertsAllowedRef.current) return;
+          if (
+            !n.unread ||
+            !alertsAllowedRef.current ||
+            isTimedMuteActive(quietHoursRef.current.mutedUntilMs)
+          )
+            return;
           const sender = n.fromUid ? cloudUserMapRef.current.get(n.fromUid) : undefined;
           if (
             n.fromUid &&
@@ -1241,7 +1278,17 @@ export default function App() {
       activeRoomId,
       uid,
       (msgs) => {
-        setRoomMessages((prev) => ({ ...prev, [activeRoomId]: msgs }));
+        const queuedForRoom = loadOutbox().filter(
+          (item) => item.scope === 'room' && item.targetId === activeRoomId
+        );
+        const existingIds = new Set(msgs.map((m) => m.id));
+        const pendingExtras = queuedForRoom
+          .filter((item) => !existingIds.has(item.id))
+          .map((item) => ({ ...item.msg, pendingOffline: true }));
+        setRoomMessages((prev) => ({
+          ...prev,
+          [activeRoomId]: pendingExtras.length > 0 ? [...msgs, ...pendingExtras] : msgs,
+        }));
       },
       roomMessageLimit
     );
@@ -1274,7 +1321,17 @@ export default function App() {
       targetThreadId,
       uid,
       (msgs) => {
-        setDmMessages((prev) => ({ ...prev, [targetThreadId]: msgs }));
+        const queuedForThread = loadOutbox().filter(
+          (item) => item.scope === 'dm' && item.targetId === targetThreadId
+        );
+        const existingIds = new Set(msgs.map((m) => m.id));
+        const pendingExtras = queuedForThread
+          .filter((item) => !existingIds.has(item.id))
+          .map((item) => ({ ...item.msg, pendingOffline: true }));
+        setDmMessages((prev) => ({
+          ...prev,
+          [targetThreadId]: pendingExtras.length > 0 ? [...msgs, ...pendingExtras] : msgs,
+        }));
         if (route === 'chat-thread' && document.visibilityState === 'visible') {
           const lastPeerMsg = [...msgs].reverse().find((m) => m.sender === 'other');
           const peerMs = lastPeerMsg?.createdAtMs ?? 0;
@@ -2684,6 +2741,23 @@ export default function App() {
         ...(expiresAtMs ? { expiresAtMs } : {}),
         createdAtMs: undefined,
       };
+      const isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
+      if (isOfflineNow) {
+        const queuedMsg: ChatMessage = { ...optimisticMsg, pendingOffline: true };
+        setDmMessages((prev) => ({
+          ...prev,
+          [chatId]: [...(prev[chatId] ?? []), queuedMsg],
+        }));
+        enqueueOutboxItem({
+          id: optimisticMsg.id,
+          scope: 'dm',
+          targetId: chatId,
+          msg: queuedMsg,
+          createdAtMs: Date.now(),
+        });
+        showToast('Çevrimdışı: mesaj bağlantı gelince gönderilecek');
+        return;
+      }
       setDmMessages((prev) => ({
         ...prev,
         [chatId]: [...(prev[chatId] ?? []), optimisticMsg],
@@ -2708,6 +2782,22 @@ export default function App() {
         })
         .catch((err) => {
           console.error('Send DM error:', err);
+          if (isLikelyOfflineError(err)) {
+            const queuedMsg: ChatMessage = { ...optimisticMsg, pendingOffline: true };
+            setDmMessages((prev) => ({
+              ...prev,
+              [chatId]: (prev[chatId] ?? []).map((m) => (m.id === msg.id ? queuedMsg : m)),
+            }));
+            enqueueOutboxItem({
+              id: optimisticMsg.id,
+              scope: 'dm',
+              targetId: chatId,
+              msg: queuedMsg,
+              createdAtMs: Date.now(),
+            });
+            showToast('Bağlantı yok: mesaj sıraya alındı');
+            return;
+          }
           setDmMessages((prev) => ({
             ...prev,
             [chatId]: (prev[chatId] ?? []).filter((m) => m.id !== msg.id),
@@ -2850,20 +2940,52 @@ export default function App() {
   );
 
   const handlePinRoomMessage = useCallback(
-    (roomId: string, pinned: PinnedMessageSummary | null) => {
+    (roomId: string, pinned: PinnedMessageSummary | null, removeId?: string) => {
       if (!user) return;
       const prevRemote = remoteRooms;
       const prevPrivate = privateRooms;
       const prevLive = liveActiveRoom;
+      const targetRoom =
+        (liveActiveRoom?.id === roomId ? liveActiveRoom : null) ??
+        privateRooms.find((r) => r.id === roomId) ??
+        remoteRooms.find((r) => r.id === roomId);
+      const currentList: PinnedMessageSummary[] =
+        Array.isArray(targetRoom?.pinnedMessages) && targetRoom.pinnedMessages.length > 0
+          ? targetRoom.pinnedMessages
+          : targetRoom?.pinnedMessage
+            ? [targetRoom.pinnedMessage]
+            : [];
+      const nextList = pinned
+        ? mergePinnedMessages(currentList, pinned, 10)
+        : removeId
+          ? removePinnedMessage(currentList, removeId)
+          : [];
+      const nextPrimary = nextList[0] ?? null;
       const stamp = Date.now();
       const apply = (list: Room[]) =>
-        list.map((r) => (r.id === roomId ? { ...r, pinnedMessage: pinned, updatedAtMs: stamp } : r));
+        list.map((r) =>
+          r.id === roomId
+            ? {
+                ...r,
+                pinnedMessage: nextPrimary,
+                pinnedMessages: nextList,
+                updatedAtMs: stamp,
+              }
+            : r
+        );
       setRemoteRooms(apply);
       setPrivateRooms(apply);
       setLiveActiveRoom((prev) =>
-        prev?.id === roomId ? { ...prev, pinnedMessage: pinned, updatedAtMs: stamp } : prev
+        prev?.id === roomId
+          ? {
+              ...prev,
+              pinnedMessage: nextPrimary,
+              pinnedMessages: nextList,
+              updatedAtMs: stamp,
+            }
+          : prev
       );
-      void pinRoomMessageDoc(roomId, pinned)
+      void pinRoomMessageDoc(roomId, nextPrimary, nextList)
         .then(() => {
           showToast(pinned ? 'Mesaj odaya sabitlendi' : 'Sabitleme kaldırıldı');
         })
@@ -3155,6 +3277,23 @@ export default function App() {
     (roomId: string, msg: ChatMessage) => {
       if (!user || msg.sender !== 'me') return;
       const stampedMsg: ChatMessage = { ...msg, createdAtMs: msg.createdAtMs ?? Date.now() };
+      const isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
+      if (isOfflineNow) {
+        const queuedMsg: ChatMessage = { ...stampedMsg, pendingOffline: true };
+        setRoomMessages((prev) => ({
+          ...prev,
+          [roomId]: [...(prev[roomId] ?? []), queuedMsg],
+        }));
+        enqueueOutboxItem({
+          id: stampedMsg.id,
+          scope: 'room',
+          targetId: roomId,
+          msg: queuedMsg,
+          createdAtMs: Date.now(),
+        });
+        showToast('Çevrimdışı: mesaj bağlantı gelince gönderilecek');
+        return;
+      }
       setRoomMessages((prev) => ({
         ...prev,
         [roomId]: [...(prev[roomId] ?? []), stampedMsg],
@@ -3189,6 +3328,22 @@ export default function App() {
         })
         .catch((err) => {
           console.error('Send room msg error:', err);
+          if (isLikelyOfflineError(err)) {
+            const queuedMsg: ChatMessage = { ...stampedMsg, pendingOffline: true };
+            setRoomMessages((prev) => ({
+              ...prev,
+              [roomId]: (prev[roomId] ?? []).map((m) => (m.id === msg.id ? queuedMsg : m)),
+            }));
+            enqueueOutboxItem({
+              id: stampedMsg.id,
+              scope: 'room',
+              targetId: roomId,
+              msg: queuedMsg,
+              createdAtMs: Date.now(),
+            });
+            showToast('Bağlantı yok: mesaj sıraya alındı');
+            return;
+          }
           setRoomMessages((prev) => ({
             ...prev,
             [roomId]: (prev[roomId] ?? []).filter((m) => m.id !== msg.id),
@@ -3198,6 +3353,81 @@ export default function App() {
     },
     [user, profile, rooms, cloudUsers, isEitherBlocked, showToast]
   );
+
+  // Flush queued offline messages when connectivity returns or on session mount
+  useEffect(() => {
+    if (!user) return;
+    const flushOutbox = async () => {
+      if (outboxFlushingRef.current) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const pending = loadOutbox();
+      if (pending.length === 0) return;
+      outboxFlushingRef.current = true;
+      let sentCount = 0;
+      try {
+        for (const item of pending) {
+          const cleanMsg: ChatMessage = { ...item.msg, pendingOffline: false };
+          try {
+            if (item.scope === 'dm') {
+              await sendDmMessageDoc(user, item.targetId, { ...cleanMsg, createdAtMs: undefined });
+              setDmMessages((prev) => ({
+                ...prev,
+                [item.targetId]: (prev[item.targetId] ?? []).map((m) =>
+                  m.id === item.id ? { ...m, pendingOffline: false } : m
+                ),
+              }));
+              const thread = dmThreadsRef.current.find((t) => t.id === item.targetId);
+              if (thread?.peerUid && thread.peerUid !== user.uid) {
+                const preview =
+                  cleanMsg.text ||
+                  cleanMsg.docName ||
+                  cleanMsg.locationTitle ||
+                  (cleanMsg.type === 'voice' ? 'Sesli mesaj' : 'Fotoğraf');
+                void createNotificationDoc(thread.peerUid, {
+                  id: `dm-${item.targetId}-${Date.now()}`,
+                  fromUid: user.uid,
+                  title: `${profileRef.current.name}: ${preview}`,
+                  type: 'dm',
+                  targetRoute: 'chat-thread',
+                  targetId: item.targetId,
+                });
+              }
+            } else {
+              await sendRoomMessageDoc(user, profileRef.current, item.targetId, cleanMsg);
+              setRoomMessages((prev) => ({
+                ...prev,
+                [item.targetId]: (prev[item.targetId] ?? []).map((m) =>
+                  m.id === item.id ? { ...m, pendingOffline: false } : m
+                ),
+              }));
+            }
+            removeOutboxItem(item.id);
+            sentCount += 1;
+          } catch (err) {
+            if (isLikelyOfflineError(err)) {
+              break;
+            }
+            // Drop permanently rejected items so they do not jam the queue
+            removeOutboxItem(item.id);
+          }
+        }
+        if (sentCount > 0) {
+          showToast(`${sentCount} bekleyen mesaj gönderildi`);
+        }
+      } finally {
+        outboxFlushingRef.current = false;
+      }
+    };
+
+    void flushOutbox();
+    const onOnline = () => {
+      void flushOutbox();
+    };
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+    };
+  }, [user, showToast]);
 
   const handleChangeDmDisappearingTimer = useCallback(
     (chatId: string, seconds: number) => {
@@ -3474,13 +3704,18 @@ export default function App() {
       }
       if (user) {
         const publicPatch: Partial<
-          Pick<ProfileState, 'name' | 'bio' | 'avatar' | 'status' | 'statusNote'>
+          Pick<
+            ProfileState,
+            'name' | 'bio' | 'avatar' | 'status' | 'statusNote' | 'profileLink' | 'interests'
+          >
         > & {
           hideLastSeen?: boolean;
         } = {};
         if (safePatch.name !== undefined) publicPatch.name = safePatch.name;
         if (safePatch.bio !== undefined) publicPatch.bio = safePatch.bio;
         if (safePatch.statusNote !== undefined) publicPatch.statusNote = safePatch.statusNote;
+        if (safePatch.profileLink !== undefined) publicPatch.profileLink = safePatch.profileLink;
+        if (safePatch.interests !== undefined) publicPatch.interests = safePatch.interests;
         if (safePatch.avatar !== undefined) publicPatch.avatar = safePatch.avatar;
         if (safePatch.status !== undefined) publicPatch.status = safePatch.status;
         if (typeof patch.lastSeenVisible === 'boolean') {
@@ -3752,6 +3987,14 @@ export default function App() {
   );
 
   const handleSignOut = useCallback(() => {
+    clearOutbox();
+    clearSensitiveLocalData();
+    setDrafts({});
+    setPinLockState(null);
+    setIsAppLocked(false);
+    setQuietHours({ enabled: false, start: '23:00', end: '08:00' });
+    setRoomNotifyModes({});
+    setMutedStoryUsers([]);
     if (user && emailVerified) {
       void deleteDeviceSession(user.uid, deviceInfo.sessionId).catch(() => {});
       void updateUserPresence(user.uid, false).finally(() => {
@@ -3939,6 +4182,9 @@ export default function App() {
         avatar: masked ? '' : peer.avatar,
         bio: masked ? '' : peer.bio || 'SkyNet üyesi',
         statusNote: masked ? '' : peer.statusNote || '',
+        profileLink: masked ? '' : peer.profileLink || '',
+        interests: masked ? [] : peer.interests || [],
+        hideLastSeen: Boolean(peer.hideLastSeen),
         online,
         statusText: masked
           ? ''

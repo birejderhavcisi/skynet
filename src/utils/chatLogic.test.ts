@@ -6,8 +6,11 @@ import {
   buildLocationMapUrl,
   classifyCallQuality,
   computeDmReadStatus,
+  computeTimedMuteUntilMs,
   doesTextMentionHandle,
+  filterMissedCalls,
   formatDisappearingLabel,
+  formatMuteUntilLabel,
   generateInviteCode,
   getMentionQueryAtCursor,
   getMessageDateLabel,
@@ -16,7 +19,12 @@ import {
   isPeerBlocked,
   isQuietHoursActive,
   isStoryActive,
+  isTimedMuteActive,
+  mergePinnedMessages,
   normalizeDesiredHandle,
+  normalizeInterestTags,
+  normalizeProfileUrl,
+  removePinnedMessage,
   splitTextWithLinks,
   toggleUserReaction,
   validateRoomJoinCode,
@@ -341,8 +349,60 @@ test('classifyCallQuality classifies RTT and packet loss thresholds accurately',
   assert.equal(classifyCallQuality(null, null), 'good');
 });
 
+test('normalizeProfileUrl accepts valid http(s) or bare domains and blocks unsafe schemes', () => {
+  assert.equal(normalizeProfileUrl('github.com/skynet'), 'https://github.com/skynet');
+  assert.equal(normalizeProfileUrl('https://example.org/me'), 'https://example.org/me');
+  assert.equal(normalizeProfileUrl('javascript:alert(1)'), null);
+  assert.equal(normalizeProfileUrl('data:text/html,hi'), null);
+  assert.equal(normalizeProfileUrl('not a domain'), null);
+  assert.equal(normalizeProfileUrl('   '), null);
+});
 
+test('normalizeInterestTags strips #, deduplicates, and caps at 8 tags', () => {
+  assert.deepEqual(
+    normalizeInterestTags(['#Müzik', 'müzik', ' Oyun ', '', 'Kod', 'Sanat', 'Fotoğraf', 'Sinema', 'Kitap', 'Kahve', 'Extra']),
+    ['Müzik', 'Oyun', 'Kod', 'Sanat', 'Fotoğraf', 'Sinema', 'Kitap', 'Kahve']
+  );
+  assert.deepEqual(normalizeInterestTags('#tasarım, yazılım, #Tasarım'), ['tasarım', 'yazılım']);
+});
 
+test('computeTimedMuteUntilMs handles 1h, 8h, and morning presets cleanly', () => {
+  const evening = new Date(2026, 5, 10, 22, 15).getTime();
+  assert.equal(computeTimedMuteUntilMs('1h', evening), evening + 3600000);
+  assert.equal(computeTimedMuteUntilMs('8h', evening), evening + 8 * 3600000);
+  const morningFromEvening = new Date(computeTimedMuteUntilMs('morning', evening));
+  assert.equal(morningFromEvening.getDate(), 11);
+  assert.equal(morningFromEvening.getHours(), 8);
+  assert.equal(isTimedMuteActive(evening + 60000, evening), true);
+  assert.equal(isTimedMuteActive(evening - 1000, evening), false);
+  assert.match(formatMuteUntilLabel(evening + 30 * 60000, evening), /30 dk kaldı/);
+});
 
+test('mergePinnedMessages deduplicates, prepends, caps size, and removes by id', () => {
+  const list = mergePinnedMessages(
+    [
+      { id: 'a', text: 'A' },
+      { id: 'b', text: 'B' },
+    ],
+    { id: 'b', text: 'B-new' },
+    2
+  );
+  assert.deepEqual(list, [
+    { id: 'b', text: 'B-new' },
+    { id: 'a', text: 'A' },
+  ]);
+  assert.deepEqual(removePinnedMessage(list, 'b'), [{ id: 'a', text: 'A' }]);
+});
 
-
+test('filterMissedCalls keeps only missed and declined records', () => {
+  const calls = [
+    { id: '1', status: 'ended' },
+    { id: '2', status: 'missed' },
+    { id: '3', status: 'declined' },
+    { id: '4', status: 'active' },
+  ];
+  assert.deepEqual(
+    filterMissedCalls(calls).map((c) => c.id),
+    ['2', '3']
+  );
+});

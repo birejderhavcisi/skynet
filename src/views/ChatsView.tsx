@@ -24,6 +24,7 @@ import type { CallSessionRecord } from '../lib/callSignaling';
 import { Header } from '../components/Header';
 import { HighlightText } from '../components/HighlightText';
 import { SafeImage } from '../components/SkyNetLogo';
+import { filterMissedCalls } from '../utils/chatLogic';
 
 interface ChatsViewProps {
   chats: ChatThreadSummary[];
@@ -93,6 +94,7 @@ export function ChatsView({
   drafts = {},
 }: ChatsViewProps) {
   const [section, setSection] = useState<MainSection>('chats');
+  const [callFilter, setCallFilter] = useState<'all' | 'missed'>('all');
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<ChatFilter>('all');
 
@@ -238,25 +240,55 @@ export function ChatsView({
           </div>
 
           <main className="flex-1 px-5 sm:px-6 lg:px-8 pb-24 lg:pb-10 flex flex-col gap-3">
-            {section === 'calls' ? (
+            {section === 'calls' ? (() => {
+              const missedCalls = filterMissedCalls(callHistory);
+              const displayedCalls = callFilter === 'missed' ? missedCalls : callHistory;
+              return (
               <>
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <h2 className="text-[16px] font-semibold text-white">Arama Geçmişi</h2>
-                  <span className="text-[12px] text-on-surface-variant tabular-nums">
-                    {callHistory.length} kayıt
-                  </span>
+                  <div className="flex items-center gap-1.5 bg-surface-container border border-outline-variant rounded-full p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setCallFilter('all')}
+                      className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-all cursor-pointer tabular-nums ${
+                        callFilter === 'all'
+                          ? 'bg-primary text-white'
+                          : 'text-on-surface-variant hover:text-white'
+                      }`}
+                    >
+                      Tümü ({callHistory.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCallFilter('missed')}
+                      className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-all cursor-pointer tabular-nums ${
+                        callFilter === 'missed'
+                          ? 'bg-primary text-white'
+                          : 'text-on-surface-variant hover:text-white'
+                      }`}
+                    >
+                      Cevapsız ({missedCalls.length})
+                    </button>
+                  </div>
                 </div>
-                {callHistory.length === 0 ? (
+                {displayedCalls.length === 0 ? (
                   <div className="py-12 px-6 text-center rounded-[24px] bg-surface-container border border-outline-variant flex flex-col items-center gap-3">
-                    <Phone className="w-8 h-8 text-on-surface-variant" />
-                    <p className="text-[14px] font-medium text-white">Henüz arama geçmişin yok</p>
+                    <PhoneMissed className="w-8 h-8 text-on-surface-variant" />
+                    <p className="text-[14px] font-medium text-white">
+                      {callFilter === 'missed'
+                        ? 'Cevapsız arama bulunmuyor'
+                        : 'Henüz arama geçmişin yok'}
+                    </p>
                     <p className="text-[12px] text-on-surface-variant max-w-xs">
-                      Sesli veya görüntülü aramaların burada listelenir ve tek dokunuşla geri arayabilirsin.
+                      {callFilter === 'missed'
+                        ? 'Tüm gelen ve giden aramalarını görmek için Tümü sekmesine geçebilirsin.'
+                        : 'Sesli veya görüntülü aramaların burada listelenir ve tek dokunuşla geri arayabilirsin.'}
                     </p>
                   </div>
                 ) : (
                   <div className="flex flex-col gap-2.5">
-                    {callHistory.map((call) => {
+                    {displayedCalls.map((call) => {
                       const isOutgoing = Boolean(currentUid) && call.callerId === currentUid;
                       const peerUid = isOutgoing ? call.calleeId : call.callerId;
                       const livePeer = cloudUsers.find((u) => u.uid === peerUid);
@@ -324,7 +356,8 @@ export function ChatsView({
                   </div>
                 )}
               </>
-            ) : (
+              );
+            })() : (
               <>
             {onOpenSavedItems && !q && (
               <button

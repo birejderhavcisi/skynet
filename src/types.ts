@@ -82,6 +82,9 @@ export interface ContactProfile {
   online: boolean;
   statusText: string;
   statusNote?: string;
+  profileLink?: string;
+  interests?: string[];
+  hideLastSeen?: boolean;
 }
 
 export interface PinnedMessageSummary {
@@ -115,6 +118,7 @@ export interface Room {
   slowModeSeconds?: number;
   requireApproval?: boolean;
   pinnedMessage?: PinnedMessageSummary | null;
+  pinnedMessages?: PinnedMessageSummary[];
   category: 'popular' | 'interest';
   privacy: 'public' | 'private';
 }
@@ -212,6 +216,7 @@ export interface ChatMessage {
   reactionUsers?: Record<string, string[]>;
   myReactions?: string[];
   createdAtMs?: number;
+  pendingOffline?: boolean;
 }
 
 export interface AppNotification {
@@ -242,6 +247,8 @@ export interface ProfileState {
   avatar: string;
   status: UserStatusOption;
   statusNote?: string;
+  profileLink?: string;
+  interests?: string[];
   notificationsEnabled: boolean;
   roomInvitesEnabled: boolean;
   readReceiptsEnabled: boolean;

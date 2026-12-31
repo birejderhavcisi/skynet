@@ -210,6 +210,10 @@ export async function ensureUserDocs(
     ? fallbackProfile.status
     : 'Çevrimiçi';
   let hydratedStatusNote = clampString(fallbackProfile.statusNote, 80);
+  let hydratedProfileLink = clampString(fallbackProfile.profileLink, 200);
+  let hydratedInterests: string[] = Array.isArray(fallbackProfile.interests)
+    ? fallbackProfile.interests.filter((x): x is string => typeof x === 'string').slice(0, 8)
+    : [];
 
   const clearPendingHandle = () => {
     if (!pendingHandle) return;
@@ -225,6 +229,12 @@ export async function ensureUserDocs(
     hydratedHandle = typeof data.handle === 'string' ? data.handle : defaultHandle;
     hydratedBio = typeof data.bio === 'string' ? data.bio : hydratedBio;
     hydratedStatusNote = typeof data.statusNote === 'string' ? data.statusNote : hydratedStatusNote;
+    hydratedProfileLink = typeof data.profileLink === 'string' ? data.profileLink : hydratedProfileLink;
+    if (Array.isArray(data.interests)) {
+      hydratedInterests = data.interests
+        .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+        .slice(0, 8);
+    }
     const rawAvatar = typeof data.avatar === 'string' ? data.avatar : '';
     hydratedAvatar = isLegacyDefaultAvatar(rawAvatar) ? '' : rawAvatar || defaultAvatar;
     if (VALID_STATUSES.includes(data.status as UserStatusOption)) {
@@ -381,6 +391,8 @@ export async function ensureUserDocs(
       avatar: hydratedAvatar,
       status: hydratedStatus,
       statusNote: hydratedStatusNote,
+      profileLink: hydratedProfileLink,
+      interests: hydratedInterests,
       notificationsEnabled,
       roomInvitesEnabled,
       readReceiptsEnabled,
@@ -402,7 +414,9 @@ export async function ensureUserDocs(
 
 export async function saveUserPublicPatch(
   uid: string,
-  patch: Partial<Pick<ProfileState, 'name' | 'bio' | 'avatar' | 'status' | 'statusNote'>> & {
+  patch: Partial<
+    Pick<ProfileState, 'name' | 'bio' | 'avatar' | 'status' | 'statusNote' | 'profileLink' | 'interests'>
+  > & {
     hideLastSeen?: boolean;
   }
 ): Promise<void> {
@@ -419,6 +433,15 @@ export async function saveUserPublicPatch(
   }
   if (patch.statusNote !== undefined) {
     payload.statusNote = clampString(patch.statusNote, 80);
+  }
+  if (patch.profileLink !== undefined) {
+    payload.profileLink = clampString(patch.profileLink, 200);
+  }
+  if (Array.isArray(patch.interests)) {
+    payload.interests = patch.interests
+      .map((t) => clampString(t, 24))
+      .filter(Boolean)
+      .slice(0, 8);
   }
   if (typeof patch.hideLastSeen === 'boolean') {
     payload.hideLastSeen = patch.hideLastSeen;
@@ -488,6 +511,8 @@ export interface PublicUserRecord {
   bio: string;
   status: UserStatusOption;
   statusNote?: string;
+  profileLink?: string;
+  interests?: string[];
   isOnline: boolean;
   hideLastSeen?: boolean;
   lastSeenMs: number;
@@ -545,6 +570,10 @@ function mapDocToPublicUser(docId: string, data: Record<string, unknown>): Publi
       ? (data.status as UserStatusOption)
       : 'Çevrimiçi',
     statusNote: typeof data.statusNote === 'string' ? data.statusNote : '',
+    profileLink: typeof data.profileLink === 'string' ? data.profileLink : '',
+    interests: Array.isArray(data.interests)
+      ? data.interests.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).slice(0, 8)
+      : [],
     isOnline: Boolean(data.isOnline),
     hideLastSeen: Boolean(data.hideLastSeen),
     lastSeenMs,
@@ -608,6 +637,17 @@ function parsePinnedMessage(raw: unknown): PinnedMessageSummary | null {
     text: typeof obj.text === 'string' ? obj.text : '',
     authorName: obj.authorName,
   };
+}
+
+function parsePinnedMessagesList(raw: unknown, fallback: PinnedMessageSummary | null): PinnedMessageSummary[] {
+  if (Array.isArray(raw)) {
+    const parsed = raw
+      .map((item) => parsePinnedMessage(item))
+      .filter((item): item is PinnedMessageSummary => Boolean(item))
+      .slice(0, 10);
+    if (parsed.length > 0) return parsed;
+  }
+  return fallback ? [fallback] : [];
 }
 
 function mapDocToRoom(
@@ -674,6 +714,7 @@ function mapDocToRoom(
         ? data.slowModeSeconds
         : 0,
     pinnedMessage: parsePinnedMessage(data.pinnedMessage),
+    pinnedMessages: parsePinnedMessagesList(data.pinnedMessages, parsePinnedMessage(data.pinnedMessage)),
     pinned: pinnedRoomIds.includes(id),
     joined,
     unreadCount: 0,
@@ -795,21 +836,25 @@ export async function fetchPublicRooms(pinnedRoomIds: string[] = []): Promise<Ro
 
 export async function pinRoomMessageDoc(
   roomId: string,
-  pinned: PinnedMessageSummary | null
+  pinned: PinnedMessageSummary | null,
+  pinnedList?: PinnedMessageSummary[]
 ): Promise<void> {
   const safeRoomId = sanitizeId(roomId);
   const path = `rooms/${safeRoomId}`;
+  const sanitizePin = (p: PinnedMessageSummary) => ({
+    id: sanitizeId(p.id),
+    text: clampString(p.text, 200),
+    authorName: clampString(p.authorName, 40) || 'Üye',
+  });
   try {
-    await updateDoc(doc(db, 'rooms', safeRoomId), {
-      pinnedMessage: pinned
-        ? {
-            id: sanitizeId(pinned.id),
-            text: clampString(pinned.text, 200),
-            authorName: clampString(pinned.authorName, 40) || 'Üye',
-          }
-        : null,
+    const payload: Record<string, unknown> = {
+      pinnedMessage: pinned ? sanitizePin(pinned) : null,
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (Array.isArray(pinnedList)) {
+      payload.pinnedMessages = pinnedList.slice(0, 10).map(sanitizePin);
+    }
+    await updateDoc(doc(db, 'rooms', safeRoomId), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }

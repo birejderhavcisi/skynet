@@ -106,6 +106,7 @@ export interface QuietHoursConfig {
   enabled: boolean;
   start: string;
   end: string;
+  mutedUntilMs?: number;
 }
 
 const QUIET_HOURS_KEY = 'skynet_quiet_hours_v1';
@@ -120,6 +121,10 @@ export function getSavedQuietHours(): QuietHoursConfig {
       enabled: Boolean(parsed.enabled),
       start: typeof parsed.start === 'string' && /^\d{2}:\d{2}$/.test(parsed.start) ? parsed.start : '23:00',
       end: typeof parsed.end === 'string' && /^\d{2}:\d{2}$/.test(parsed.end) ? parsed.end : '08:00',
+      mutedUntilMs:
+        typeof parsed.mutedUntilMs === 'number' && Number.isFinite(parsed.mutedUntilMs)
+          ? parsed.mutedUntilMs
+          : undefined,
     };
   } catch {
     return { enabled: false, start: '23:00', end: '08:00' };
@@ -271,6 +276,43 @@ export function toggleMutedStoryUser(slug: string): string[] {
     // ignore storage errors
   }
   return next;
+}
+
+/**
+ * Removes all user-scoped drafts, offline outbox entries, PIN lock state,
+ * notification mute rules, and cached per-UID keys from localStorage on sign-out.
+ */
+export function clearSensitiveLocalData(): void {
+  try {
+    const staticKeys = [
+      DRAFTS_KEY,
+      QUIET_HOURS_KEY,
+      PIN_LOCK_KEY,
+      ROOM_NOTIFY_KEY,
+      MUTED_STORIES_KEY,
+      'skynet_offline_outbox_v1',
+    ];
+    for (const key of staticKeys) {
+      window.localStorage.removeItem(key);
+    }
+    const dynamicPrefixes = [
+      'skynet_avatar_',
+      'skynet_seen_stories_',
+      'skynet_pending_handle_',
+    ];
+    const toRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const key = window.localStorage.key(i);
+      if (key && dynamicPrefixes.some((prefix) => key.startsWith(prefix))) {
+        toRemove.push(key);
+      }
+    }
+    for (const key of toRemove) {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // ignore storage errors
+  }
 }
 
 
