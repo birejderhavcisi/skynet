@@ -564,6 +564,64 @@ export function getRoomMessageReaders<T extends { uid: string; lastReadAtMs: num
   );
 }
 
+/**
+ * Extracts an active @mention token immediately before the cursor in a message composer.
+ */
+export function getMentionQueryAtCursor(
+  text: string,
+  cursorPos: number
+): { query: string; start: number; end: number } | null {
+  if (!text || cursorPos < 1) return null;
+  const clamped = Math.min(cursorPos, text.length);
+  const before = text.slice(0, clamped);
+  const match = /(?:^|\s)@([a-zA-Z0-9_.-]{0,24})$/.exec(before);
+  if (!match) return null;
+  const query = match[1];
+  const start = clamped - query.length - 1;
+  if (start < 0 || text[start] !== '@') return null;
+  return { query, start, end: clamped };
+}
+
+/**
+ * Returns true if the message text explicitly mentions the given @handle (case-insensitive boundary match).
+ */
+export function doesTextMentionHandle(
+  text: string | undefined,
+  myHandle: string | undefined
+): boolean {
+  if (!text || !myHandle) return false;
+  const clean = myHandle.trim().replace(/^@+/, '').toLowerCase();
+  if (!clean) return false;
+  const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`(?:^|[^a-zA-Z0-9_.-])@${escaped}(?=$|[^a-zA-Z0-9_.-])`, 'i');
+  return re.test(text);
+}
+
+export type CallQualityLevel = 'good' | 'fair' | 'poor';
+
+/**
+ * Classifies WebRTC call quality from round-trip time (ms) and packet loss percentage.
+ */
+export function classifyCallQuality(
+  rttMs: number | null,
+  packetLossPct: number | null
+): CallQualityLevel {
+  if (
+    (packetLossPct !== null && packetLossPct >= 8) ||
+    (rttMs !== null && rttMs >= 350)
+  ) {
+    return 'poor';
+  }
+  if (
+    (packetLossPct !== null && packetLossPct >= 2.5) ||
+    (rttMs !== null && rttMs >= 160)
+  ) {
+    return 'fair';
+  }
+  return 'good';
+}
+
+
 
 
 

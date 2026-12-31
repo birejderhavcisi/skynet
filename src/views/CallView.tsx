@@ -13,10 +13,13 @@ import {
   Volume1,
   Volume2,
   VolumeX,
+  Wifi,
+  WifiOff,
   X,
 } from 'lucide-react';
 import type { ChatMessage, ContactProfile, ProfileState } from '../types';
 import { SafeImage } from '../components/SkyNetLogo';
+import { classifyCallQuality, type CallQualityLevel } from '../utils/chatLogic';
 import {
   ICE_SERVERS,
   addCallCandidateDoc,
@@ -84,7 +87,14 @@ export function CallView({
   const [screenSharing, setScreenSharing] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatInput, setChatInput] = useState('');
+  const [qualityLevel, setQualityLevel] = useState<CallQualityLevel>('good');
+  const [rttMs, setRttMs] = useState<number | null>(null);
+  const [isReconnecting, setIsReconnecting] = useState(false);
+  const [reconnectAttempt, setReconnectAttempt] = useState(0);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const iceRestartAttemptsRef = useRef(0);
+  const manualReconnectRef = useRef<(() => Promise<boolean>) | null>(null);
+  const prevPacketsRef = useRef<{ received: number; lost: number }>({ received: 0, lost: 0 });
 
   useEffect(() => {
     if (chatOpen) {
@@ -429,6 +439,7 @@ export function CallView({
 
   useEffect(() => {
     let cancelled = false;
+    let statsTimer: number | null = null;
     let unsubSession: (() => void) | null = null;
     let unsubCandidates: (() => void) | null = null;
 
@@ -705,12 +716,23 @@ export function CallView({
         setCallStatus('active');
       };
 
-      const triggerIceRestart = async () => {
+      const MAX_ICE_RESTARTS = 3;
+      const triggerIceRestart = async (force = false) => {
         const cid = activeCallIdRef.current;
-        if (!isCaller || iceRestartedRef.current || !cid || !callDocCreatedRef.current || cancelled || endingRef.current) {
+        if (!cid || !callDocCreatedRef.current || cancelled || endingRef.current) {
           return false;
         }
+        if (!isCaller) {
+          setIsReconnecting(true);
+          return false;
+        }
+        if (!force && iceRestartAttemptsRef.current >= MAX_ICE_RESTARTS) {
+          return false;
+        }
+        iceRestartAttemptsRef.current = force ? 1 : iceRestartAttemptsRef.current + 1;
         iceRestartedRef.current = true;
+        setIsReconnecting(true);
+        setReconnectAttempt(iceRestartAttemptsRef.current);
         try {
           const restartedOffer = await pc.createOffer({
             iceRestart: true,
@@ -729,8 +751,17 @@ export function CallView({
         }
       };
 
+      manualReconnectRef.current = () => triggerIceRestart(true);
+
       const scheduleDisconnectFallback = () => {
         if (disconnectTimerRef.current) return;
+        setIsReconnecting(true);
+        const delayMs =
+          iceRestartAttemptsRef.current === 0
+            ? 2500
+            : iceRestartAttemptsRef.current === 1
+              ? 4500
+              : 6500;
         disconnectTimerRef.current = window.setTimeout(() => {
           disconnectTimerRef.current = null;
           if (cancelled || endingRef.current) return;
@@ -742,17 +773,33 @@ export function CallView({
             connSt === 'failed' ||
             connSt === 'disconnected'
           ) {
-            if (isCaller && !iceRestartedRef.current) {
-              void triggerIceRestart().finally(() => {
+            if (isCaller && iceRestartAttemptsRef.current < MAX_ICE_RESTARTS) {
+              void triggerIceRestart(false).finally(() => {
                 if (!cancelled && !endingRef.current) {
                   scheduleDisconnectFallback();
                 }
               });
               return;
             }
-            endCallLocally('Arama bağlantısı kesildi', true);
+            if (iceSt === 'failed' || connSt === 'failed') {
+              endCallLocally('Arama bağlantısı kesildi', true, 'failed');
+            } else {
+              // One last graceful wait on disconnected before ending
+              disconnectTimerRef.current = window.setTimeout(() => {
+                disconnectTimerRef.current = null;
+                if (cancelled || endingRef.current) return;
+                if (
+                  pc.iceConnectionState === 'disconnected' ||
+                  pc.iceConnectionState === 'failed' ||
+                  pc.connectionState === 'disconnected' ||
+                  pc.connectionState === 'failed'
+                ) {
+                  endCallLocally('Arama bağlantısı kesildi', true, 'failed');
+                }
+              }, 5000);
+            }
           }
-        }, 7000);
+        }, delayMs);
       };
 
       const clearDisconnectFallback = () => {
@@ -760,6 +807,10 @@ export function CallView({
           window.clearTimeout(disconnectTimerRef.current);
           disconnectTimerRef.current = null;
         }
+        iceRestartAttemptsRef.current = 0;
+        iceRestartedRef.current = false;
+        setIsReconnecting(false);
+        setReconnectAttempt(0);
       };
 
       pc.oniceconnectionstatechange = () => {
@@ -770,10 +821,12 @@ export function CallView({
           setCallStatus('active');
           tryPlayRemoteAudio();
         } else if (st === 'disconnected') {
+          setIsReconnecting(true);
           scheduleDisconnectFallback();
         } else if (st === 'failed') {
-          if (isCaller && !iceRestartedRef.current) {
-            void triggerIceRestart();
+          setIsReconnecting(true);
+          if (isCaller && iceRestartAttemptsRef.current < MAX_ICE_RESTARTS) {
+            void triggerIceRestart(false);
           }
           scheduleDisconnectFallback();
         }
@@ -787,9 +840,45 @@ export function CallView({
           setCallStatus('active');
           tryPlayRemoteAudio();
         } else if (st === 'disconnected' || st === 'failed') {
+          setIsReconnecting(true);
           scheduleDisconnectFallback();
         }
       };
+
+      // Live WebRTC stats polling for RTT & packet loss quality badge
+      statsTimer = window.setInterval(() => {
+        if (cancelled || endingRef.current || pc.connectionState === 'closed') return;
+        void pc
+          .getStats()
+          .then((report) => {
+            if (cancelled || endingRef.current) return;
+            let nextRttMs: number | null = null;
+            let totalReceived = 0;
+            let totalLost = 0;
+            report.forEach((stat) => {
+              if (stat.type === 'candidate-pair' && stat.state === 'succeeded') {
+                if (typeof stat.currentRoundTripTime === 'number' && Number.isFinite(stat.currentRoundTripTime)) {
+                  nextRttMs = Math.round(stat.currentRoundTripTime * 1000);
+                }
+              }
+              if (stat.type === 'inbound-rtp' && (stat.kind === 'audio' || stat.kind === 'video')) {
+                if (typeof stat.packetsReceived === 'number') totalReceived += stat.packetsReceived;
+                if (typeof stat.packetsLost === 'number') totalLost += Math.max(0, stat.packetsLost);
+              }
+            });
+            const prev = prevPacketsRef.current;
+            const dRec = Math.max(0, totalReceived - prev.received);
+            const dLost = Math.max(0, totalLost - prev.lost);
+            prevPacketsRef.current = { received: totalReceived, lost: totalLost };
+            const totalDelta = dRec + dLost;
+            const lossPct = totalDelta >= 10 ? (dLost / totalDelta) * 100 : null;
+            if (nextRttMs !== null) setRttMs(nextRttMs);
+            if (nextRttMs !== null || lossPct !== null) {
+              setQualityLevel(classifyCallQuality(nextRttMs, lossPct));
+            }
+          })
+          .catch(() => {});
+      }, 2000);
 
       // Queue ICE candidates until call document exists in Firestore so early candidates are NEVER dropped
       pc.onicecandidate = (event) => {
@@ -999,6 +1088,8 @@ export function CallView({
 
     return () => {
       cancelled = true;
+      manualReconnectRef.current = null;
+      if (statsTimer !== null) window.clearInterval(statsTimer);
       window.removeEventListener('pagehide', handlePageHide);
       cleanupMedia();
     };
@@ -1292,6 +1383,56 @@ export function CallView({
     </div>
   );
 
+  const renderQualityBadge = () => {
+    if (callStatus !== 'active' && !isReconnecting) return null;
+    const isPoor = qualityLevel === 'poor' || isReconnecting;
+    const label = isReconnecting
+      ? reconnectAttempt > 0
+        ? `Yeniden bağlanıyor (${reconnectAttempt}/3)`
+        : 'Yeniden bağlanıyor...'
+      : qualityLevel === 'good'
+        ? `İyi${rttMs !== null ? ` · ${rttMs} ms` : ''}`
+        : qualityLevel === 'fair'
+          ? `Orta${rttMs !== null ? ` · ${rttMs} ms` : ''}`
+          : `Zayıf${rttMs !== null ? ` · ${rttMs} ms` : ''}`;
+    const toneClass = isReconnecting
+      ? 'bg-highlight-yellow/20 border-highlight-yellow/50 text-highlight-yellow'
+      : qualityLevel === 'good'
+        ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+        : qualityLevel === 'fair'
+          ? 'bg-highlight-yellow/15 border-highlight-yellow/40 text-highlight-yellow'
+          : 'bg-primary/20 border-primary/50 text-primary';
+
+    return (
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <span
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-medium backdrop-blur-md tabular-nums ${toneClass}`}
+        >
+          {isPoor ? (
+            <WifiOff className={`w-3.5 h-3.5 shrink-0 ${isReconnecting ? 'animate-pulse' : ''}`} />
+          ) : (
+            <Wifi className="w-3.5 h-3.5 shrink-0" />
+          )}
+          <span>{label}</span>
+        </span>
+        {isPoor && isCaller && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              void manualReconnectRef.current?.();
+              onShowToast('Bağlantı yenileniyor...');
+            }}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 text-[11px] font-semibold text-white cursor-pointer"
+          >
+            <RefreshCw className="w-3 h-3" />
+            <span>Tekrar Bağlan</span>
+          </button>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div
       onClick={() => {
@@ -1362,6 +1503,7 @@ export function CallView({
               <p className="text-[14px] text-white/80 tabular-nums mt-0.5">
                 {statusText}
               </p>
+              {renderQualityBadge()}
               {mediaNotice && (
                 <p className="mt-2 text-[12px] text-highlight-yellow bg-black/55 border border-highlight-yellow/30 rounded-full px-3 py-1 inline-block">
                   {mediaNotice}
@@ -1435,6 +1577,7 @@ export function CallView({
               <p className="text-[14px] text-white/80 tabular-nums mt-0.5">
                 {statusText}
               </p>
+              {renderQualityBadge()}
               {mediaNotice && (
                 <p className="mt-2 text-[12px] text-highlight-yellow bg-black/55 border border-highlight-yellow/30 rounded-full px-3 py-1 inline-block">
                   {mediaNotice}

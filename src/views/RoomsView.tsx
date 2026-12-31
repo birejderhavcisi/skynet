@@ -17,6 +17,7 @@ interface RoomsViewProps {
   onOpenCreateRoom: () => void;
   onTogglePinRoom?: (roomId: string) => void;
   onJoinByCode?: (code: string) => Promise<void>;
+  drafts?: Record<string, string>;
 }
 
 type RoomCategoryFilter = 'all' | 'popular' | 'interest' | 'joined';
@@ -34,6 +35,7 @@ export function RoomsView({
   onOpenCreateRoom,
   onTogglePinRoom,
   onJoinByCode,
+  drafts = {},
 }: RoomsViewProps) {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<RoomCategoryFilter>('all');
@@ -324,7 +326,14 @@ export function RoomsView({
                           )}
                         </div>
                         <p className="text-[13px] text-on-surface-variant truncate">
-                          <HighlightText text={room.description} query={query} />
+                          {drafts[`room:${room.id}`]?.trim() ? (
+                            <>
+                              <span className="text-primary font-medium">Taslak: </span>
+                              <span className="text-white/85">{drafts[`room:${room.id}`].trim()}</span>
+                            </>
+                          ) : (
+                            <HighlightText text={room.description} query={query} />
+                          )}
                         </p>
                         <span className="text-[12px] text-on-surface-variant tabular-nums">
                           {room.activeCount} kişi aktif

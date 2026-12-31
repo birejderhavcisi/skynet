@@ -11,6 +11,7 @@ import {
   ExternalLink,
   FileText,
   Forward,
+  Heart,
   Image as ImageIcon,
   MapPin,
   MessageCircle,
@@ -46,6 +47,10 @@ import { DeleteConfirmModal, MessageActionSheet } from '../components/MessageAct
 import { LinkPreviewCard } from '../components/LinkPreviewCard';
 import { SwipeToReplyBubble } from '../components/SwipeToReplyBubble';
 import { ReactionDetailsModal } from '../components/modals/ReactionDetailsModal';
+import {
+  MentionAutocomplete,
+  getFilteredMentionUsers,
+} from '../components/MentionAutocomplete';
 import type { CloudDirectoryUser } from '../components/modals/NewChatModal';
 import { SharedMediaModal } from '../components/modals/SharedMediaModal';
 import { ImageCaptionModal } from '../components/modals/ImageCaptionModal';
@@ -57,6 +62,7 @@ import {
   DISAPPEARING_OPTIONS,
   buildLocationMapUrl,
   formatDisappearingLabel,
+  getMentionQueryAtCursor,
   getMessageDateLabel,
   isSameCalendarDay,
 } from '../utils/chatLogic';
@@ -188,6 +194,10 @@ export function ActiveChatView({
   const [pendingImageLabels, setPendingImageLabels] = useState<string[]>([]);
   const [showScrollDown, setShowScrollDown] = useState(false);
   const [unreadBelowCount, setUnreadBelowCount] = useState(0);
+  const [cursorPos, setCursorPos] = useState(0);
+  const [mentionIdx, setMentionIdx] = useState(0);
+  const [mentionDismissedToken, setMentionDismissedToken] = useState<string | null>(null);
+  const [heartBurstMsgId, setHeartBurstMsgId] = useState<string | null>(null);
 
   useEffect(() => {
     setText(getDraft(`dm:${chat.id}`));
@@ -197,6 +207,8 @@ export function ActiveChatView({
     setShowScrollDown(false);
     setUnreadBelowCount(0);
     setEmojiOpen(false);
+    setMentionIdx(0);
+    setMentionDismissedToken(null);
   }, [chat.id]);
 
   const listRef = useRef<HTMLDivElement>(null);
@@ -209,10 +221,76 @@ export function ActiveChatView({
   const typingStopTimerRef = useRef<number | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
+  const heartBurstTimerRef = useRef<number | null>(null);
+  const lastTapRef = useRef<{ msgId: string; at: number }>({ msgId: '', at: 0 });
+  const touchMovedRef = useRef(false);
   const hasInitialScrollRef = useRef(false);
   const isNearBottomRef = useRef(true);
   const seenMsgIdsRef = useRef<Set<string>>(new Set());
   const animatedMsgIdsRef = useRef<Set<string>>(new Set());
+
+  const mentionToken = getMentionQueryAtCursor(text, cursorPos);
+  const mentionTokenKey = mentionToken ? `${mentionToken.start}:${mentionToken.query}` : null;
+  const activeMentionToken =
+    mentionToken && mentionTokenKey !== mentionDismissedToken ? mentionToken : null;
+  const mentionMatches = activeMentionToken
+    ? getFilteredMentionUsers(cloudUsers, activeMentionToken.query, currentUid)
+    : [];
+
+  useEffect(() => {
+    setMentionIdx(0);
+  }, [activeMentionToken?.query]);
+
+  useEffect(() => {
+    return () => {
+      if (heartBurstTimerRef.current) window.clearTimeout(heartBurstTimerRef.current);
+    };
+  }, []);
+
+  const insertMentionUser = (user: CloudDirectoryUser) => {
+    if (!activeMentionToken) return;
+    const cleanHandle = user.handle.startsWith('@') ? user.handle : `@${user.handle}`;
+    const next =
+      text.slice(0, activeMentionToken.start) +
+      `${cleanHandle} ` +
+      text.slice(activeMentionToken.end);
+    const nextCursor = activeMentionToken.start + cleanHandle.length + 1;
+    setText(next);
+    setDraft(draftKey, next);
+    onDraftChange?.(draftKey, next);
+    notifyTyping(next);
+    setCursorPos(nextCursor);
+    setMentionDismissedToken(null);
+    setMentionIdx(0);
+    window.requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(nextCursor, nextCursor);
+      }
+    });
+  };
+
+  const triggerQuickHeart = (msg: ChatMessage, target: EventTarget | null) => {
+    if (!onToggleEmojiReaction || editingId === msg.id) return;
+    if (
+      target instanceof Element &&
+      target.closest('button, a, input, textarea, [role="button"]')
+    ) {
+      return;
+    }
+    const alreadyLiked = Boolean(
+      currentUid && msg.reactionUsers?.['❤️']?.includes(currentUid)
+    );
+    if (!alreadyLiked) {
+      onToggleEmojiReaction(chat.id, msg.id, '❤️');
+    }
+    setHeartBurstMsgId(msg.id);
+    if (heartBurstTimerRef.current) window.clearTimeout(heartBurstTimerRef.current);
+    heartBurstTimerRef.current = window.setTimeout(() => {
+      setHeartBurstMsgId((cur) => (cur === msg.id ? null : cur));
+    }, 700);
+  };
 
   useEffect(() => {
     if (!headerMenuOpen) return;
@@ -999,15 +1077,40 @@ export function ActiveChatView({
                     e.preventDefault();
                     setMenuMessage(msg);
                   }}
-                  onTouchStart={() => startLongPress(msg)}
-                  onTouchEnd={clearLongPress}
-                  onTouchMove={clearLongPress}
-                  className={`flex flex-col gap-1 group rounded-[22px] transition-all duration-200 ${
+                  onDoubleClick={(e) => triggerQuickHeart(msg, e.target)}
+                  onTouchStart={() => {
+                    touchMovedRef.current = false;
+                    startLongPress(msg);
+                  }}
+                  onTouchEnd={(e) => {
+                    clearLongPress();
+                    if (touchMovedRef.current) return;
+                    const now = Date.now();
+                    if (lastTapRef.current.msgId === msg.id && now - lastTapRef.current.at < 320) {
+                      lastTapRef.current = { msgId: '', at: 0 };
+                      triggerQuickHeart(msg, e.target);
+                    } else {
+                      lastTapRef.current = { msgId: msg.id, at: now };
+                    }
+                  }}
+                  onTouchMove={() => {
+                    touchMovedRef.current = true;
+                    clearLongPress();
+                  }}
+                  className={`relative flex flex-col gap-1 group rounded-[22px] transition-all duration-200 ${
                     shouldAnimate ? (isMe ? 'skynet-msg-out' : 'skynet-msg-in') : ''
                   } ${
                     isMe ? 'items-end' : 'items-start'
                   } ${isHighlighted ? 'bg-primary/10 ring-1 ring-primary/40 p-1.5 -m-1.5' : ''}`}
                 >
+                  {heartBurstMsgId === msg.id && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 flex items-center justify-center"
+                    >
+                      <Heart className="w-10 h-10 text-primary fill-primary drop-shadow-[0_4px_16px_rgba(255,0,102,0.65)] animate-ping" />
+                    </span>
+                  )}
                   <div
                     className={`flex items-end gap-2 max-w-[85%] sm:max-w-[70%] ${
                       isMe ? 'flex-row-reverse' : 'flex-row'
@@ -1570,12 +1673,24 @@ export function ActiveChatView({
             </div>
           ) : (
             <div className="relative">
+              {activeMentionToken && mentionMatches.length > 0 && !emojiOpen && (
+                <MentionAutocomplete
+                  query={activeMentionToken.query}
+                  users={cloudUsers}
+                  currentUid={currentUid}
+                  activeIndex={Math.min(mentionIdx, mentionMatches.length - 1)}
+                  onHoverIndex={setMentionIdx}
+                  onSelect={insertMentionUser}
+                  onClose={() => setMentionDismissedToken(mentionTokenKey)}
+                />
+              )}
               {emojiOpen && (
                 <EmojiPickerPopover
                   onClose={() => setEmojiOpen(false)}
                   onSelect={(emoji) => {
                     const next = text + emoji;
                     setText(next);
+                    setCursorPos(next.length);
                     setDraft(draftKey, next);
                     onDraftChange?.(draftKey, next);
                     notifyTyping(next);
@@ -1623,18 +1738,45 @@ export function ActiveChatView({
                   onChange={(e) => {
                     const val = e.target.value;
                     setText(val);
+                    setCursorPos(e.target.selectionStart ?? val.length);
+                    setMentionDismissedToken(null);
                     setDraft(draftKey, val);
                     onDraftChange?.(draftKey, val);
                     notifyTyping(val);
                   }}
+                  onClick={(e) => setCursorPos(e.currentTarget.selectionStart ?? text.length)}
+                  onKeyUp={(e) => setCursorPos(e.currentTarget.selectionStart ?? text.length)}
                   onBlur={emitTypingStop}
                   onKeyDown={(e) => {
+                    if (activeMentionToken && mentionMatches.length > 0 && !emojiOpen) {
+                      if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        setMentionIdx((i) => (i + 1) % mentionMatches.length);
+                        return;
+                      }
+                      if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        setMentionIdx((i) => (i - 1 + mentionMatches.length) % mentionMatches.length);
+                        return;
+                      }
+                      if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
+                        e.preventDefault();
+                        const chosen = mentionMatches[Math.min(mentionIdx, mentionMatches.length - 1)];
+                        if (chosen) insertMentionUser(chosen);
+                        return;
+                      }
+                      if (e.key === 'Escape') {
+                        e.preventDefault();
+                        setMentionDismissedToken(mentionTokenKey);
+                        return;
+                      }
+                    }
                     if (e.key === 'Enter' && !e.shiftKey) {
                       e.preventDefault();
                       submitText();
                     }
                   }}
-                  placeholder="Mesaj yaz..."
+                  placeholder="Mesaj yaz... (@etiketle)"
                   className="flex-1 max-h-[120px] resize-none overflow-y-auto no-scrollbar rounded-[22px] bg-surface-container border border-outline-variant px-4 py-3 text-[14px] leading-[20px] text-white placeholder:text-on-surface-variant focus:outline-none focus:border-primary"
                 />
 

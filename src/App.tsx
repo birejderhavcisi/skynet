@@ -5,6 +5,7 @@ import {
   updatePassword,
   updateProfile,
 } from 'firebase/auth';
+import { Phone, Video, X } from 'lucide-react';
 import type {
   AccentThemeId,
   ActiveSession,
@@ -144,20 +145,26 @@ import {
   applyAccentTheme,
   clearPinLock,
   getChatWallpaperClass,
+  getMutedStoryUsers,
   getSavedAccentTheme,
   getSavedChatWallpaper,
   getSavedPinLock,
   getSavedQuietHours,
   readAllDrafts,
+  readAllRoomNotifyModes,
   saveChatWallpaper,
   savePinLock,
   saveQuietHours,
+  setRoomNotifyMode,
+  toggleMutedStoryUser,
   type PinLockState,
   type QuietHoursConfig,
+  type RoomNotifyMode,
 } from './utils/preferences';
 import {
   applyPollVote,
   computeDmReadStatus,
+  doesTextMentionHandle,
   hasUnseenStoryItems,
   isPeerBlocked,
   isQuietHoursActive,
@@ -393,8 +400,28 @@ export default function App() {
   blockedByUsersRef.current = blockedByUsers;
   const mutedChatsRef = useRef<string[]>(profile.mutedChats ?? []);
   mutedChatsRef.current = profile.mutedChats ?? [];
+  const [roomNotifyModes, setRoomNotifyModes] = useState<Record<string, RoomNotifyMode>>(() =>
+    readAllRoomNotifyModes()
+  );
+  const [mutedStoryUsers, setMutedStoryUsers] = useState<string[]>(() => getMutedStoryUsers());
+  const [lastEndedCall, setLastEndedCall] = useState<{
+    peerUid: string;
+    name: string;
+    mode: 'audio' | 'video';
+    outcomeLabel: string;
+  } | null>(null);
   const mutedRoomsRef = useRef<string[]>(profile.mutedRooms ?? []);
   mutedRoomsRef.current = profile.mutedRooms ?? [];
+  const roomNotifyModesRef = useRef<Record<string, RoomNotifyMode>>(roomNotifyModes);
+  roomNotifyModesRef.current = roomNotifyModes;
+  const myHandleRef = useRef<string>(profile.handle || '');
+  myHandleRef.current = profile.handle || '';
+
+  useEffect(() => {
+    if (!lastEndedCall) return;
+    const t = window.setTimeout(() => setLastEndedCall(null), 10000);
+    return () => window.clearTimeout(t);
+  }, [lastEndedCall]);
   const cloudUserMapRef = useRef<Map<string, PublicUserRecord>>(new Map());
   const seenThreadStampsRef = useRef<Map<string, number> | null>(null);
   const publicRoomStampsRef = useRef<Map<string, number> | null>(null);
@@ -650,13 +677,19 @@ export default function App() {
             document.visibilityState === 'visible' &&
             routeRef.current === 'room-thread' &&
             activeRoomIdRef.current === r.id;
-          const isMuted = mutedRoomsRef.current.includes(r.id);
+          const roomMode: RoomNotifyMode =
+            roomNotifyModesRef.current[r.id] ||
+            (mutedRoomsRef.current.includes(r.id) ? 'muted' : 'all');
+          const shouldAlertRoom =
+            roomMode === 'all' ||
+            (roomMode === 'mentions' &&
+              doesTextMentionHandle(r.lastActivity, myHandleRef.current));
           if (!viewingThisRoom) {
             setUnreadByRoom((uPrev) => ({
               ...uPrev,
               [r.id]: (uPrev[r.id] ?? 0) + 1,
             }));
-            if (!isMuted && alertsAllowedRef.current) {
+            if (shouldAlertRoom && alertsAllowedRef.current) {
               const notifId = `room-${r.id}-${currentMs}`;
               if (
                 !seenNotifIdsRef.current?.has(notifId) &&
@@ -900,8 +933,17 @@ export default function App() {
           if (n.type === 'dm' && n.targetId && mutedChatsRef.current.includes(n.targetId)) {
             return;
           }
-          if (n.type === 'room' && n.targetId && mutedRoomsRef.current.includes(n.targetId)) {
-            return;
+          if (n.type === 'room' && n.targetId) {
+            const roomMode: RoomNotifyMode =
+              roomNotifyModesRef.current[n.targetId] ||
+              (mutedRoomsRef.current.includes(n.targetId) ? 'muted' : 'all');
+            if (roomMode === 'muted') return;
+            if (
+              roomMode === 'mentions' &&
+              !doesTextMentionHandle(n.title, myHandleRef.current)
+            ) {
+              return;
+            }
           }
           const viewingDm =
             n.type === 'dm' &&
@@ -2889,12 +2931,56 @@ export default function App() {
       const exists = current.includes(roomId);
       const next = exists ? current.filter((id) => id !== roomId) : [...current, roomId];
       setProfile((prev) => ({ ...prev, mutedRooms: next }));
+      const nextMode: RoomNotifyMode = exists ? 'all' : 'muted';
+      setRoomNotifyMode(roomId, nextMode);
+      setRoomNotifyModes((prev) => ({ ...prev, [roomId]: nextMode }));
       if (user) {
         void saveUserSettingsPatch(user.uid, { mutedRooms: next }).catch(() => {});
       }
       showToast(exists ? 'Oda bildirimleri açıldı' : 'Oda sessize alındı');
     },
     [profile.mutedRooms, user, showToast]
+  );
+
+  const handleChangeRoomNotifyMode = useCallback(
+    (roomId: string, mode: RoomNotifyMode) => {
+      setRoomNotifyMode(roomId, mode);
+      setRoomNotifyModes((prev) => ({ ...prev, [roomId]: mode }));
+      const current = profile.mutedRooms ?? [];
+      const isCurrentlyMuted = current.includes(roomId);
+      const shouldBeMuted = mode === 'muted';
+      if (isCurrentlyMuted !== shouldBeMuted) {
+        const next = shouldBeMuted
+          ? [...current, roomId]
+          : current.filter((id) => id !== roomId);
+        setProfile((prev) => ({ ...prev, mutedRooms: next }));
+        if (user) {
+          void saveUserSettingsPatch(user.uid, { mutedRooms: next }).catch(() => {});
+        }
+      }
+      showToast(
+        mode === 'mentions'
+          ? 'Yalnızca @etiket bildirimleri açık'
+          : mode === 'muted'
+            ? 'Oda sessize alındı'
+            : 'Tüm oda bildirimleri açık'
+      );
+    },
+    [profile.mutedRooms, user, showToast]
+  );
+
+  const handleToggleMuteStoryUser = useCallback(
+    (slug: string) => {
+      const list = toggleMutedStoryUser(slug);
+      const isNowMuted = list.includes(slug);
+      setMutedStoryUsers(list);
+      showToast(
+        isNowMuted
+          ? 'Bu kişinin hikayeleri sessize alındı'
+          : 'Bu kişinin hikayeleri yeniden açıldı'
+      );
+    },
+    [showToast]
   );
 
   const handleToggleArchiveChat = useCallback(
@@ -4094,12 +4180,31 @@ export default function App() {
             }
             onEndCall={(reason, meta) => {
               const peerUid = activeContact.slug;
+              const endedMode = meta?.mode ?? callMode;
+              const peerName = activeContact.name;
               if (meta?.shouldLog && peerUid) {
                 logCallOutcomeToDm(peerUid, meta);
               }
               setActiveCallSession({ callId: null, isCaller: true, offer: null });
               goBack('chat-thread');
-              showToast(reason || 'Arama sonlandı');
+              if (peerUid) {
+                const outcomeLabel =
+                  meta?.outcome === 'missed'
+                    ? 'Cevapsız arama'
+                    : meta?.outcome === 'declined'
+                      ? 'Arama reddedildi'
+                      : meta?.outcome === 'failed'
+                        ? 'Bağlantı kesildi'
+                        : reason || 'Arama sonlandı';
+                setLastEndedCall({
+                  peerUid,
+                  name: peerName,
+                  mode: endedMode,
+                  outcomeLabel,
+                });
+              } else {
+                showToast(reason || 'Arama sonlandı');
+              }
             }}
             onShowToast={showToast}
           />
@@ -4146,6 +4251,7 @@ export default function App() {
             onOpenCreateRoom={() => setCreateRoomOpen(true)}
             onTogglePinRoom={handleTogglePinRoom}
             onJoinByCode={handleJoinRoomByCode}
+            drafts={drafts}
           />
         );
       case 'join-room':
@@ -4169,6 +4275,7 @@ export default function App() {
             onOpenCreateRoom={() => setCreateRoomOpen(true)}
             onTogglePinRoom={handleTogglePinRoom}
             onJoinByCode={handleJoinRoomByCode}
+            drafts={drafts}
           />
         );
       case 'chat-thread': {
@@ -4267,6 +4374,11 @@ export default function App() {
             isOwner={Boolean(uid && activeRoom.ownerId === uid)}
             muted={Boolean(profile.mutedRooms?.includes(activeRoom.id))}
             onToggleMute={() => handleToggleMuteRoom(activeRoom.id)}
+            notifyMode={
+              roomNotifyModes[activeRoom.id] ||
+              (profile.mutedRooms?.includes(activeRoom.id) ? 'muted' : 'all')
+            }
+            onChangeNotifyMode={(mode) => handleChangeRoomNotifyMode(activeRoom.id, mode)}
             onUpdateRoom={handleUpdateRoom}
             onDeleteRoom={handleDeleteRoom}
             hasMoreMessages={(roomMessages[activeRoom.id]?.length ?? 0) >= roomMessageLimit}
@@ -4335,6 +4447,7 @@ export default function App() {
             onOpenCreateRoom={() => setCreateRoomOpen(true)}
             onTogglePinRoom={handleTogglePinRoom}
             onJoinByCode={handleJoinRoomByCode}
+            drafts={drafts}
           />
         );
       case 'contact-profile': {
@@ -4604,6 +4717,7 @@ export default function App() {
             onStartCloudChat={(person) => void handleStartCloudChat(person)}
             readReceiptsEnabled={profile.readReceiptsEnabled}
             currentUid={uid}
+            mutedStoryUsers={mutedStoryUsers}
           />
         );
     }
@@ -4668,6 +4782,8 @@ export default function App() {
           onDeleteStory={handleDeleteStory}
           onToggleHighlight={handleToggleStoryHighlight}
           onArchiveStory={handleArchiveStory}
+          mutedStoryUsers={mutedStoryUsers}
+          onToggleMuteUser={handleToggleMuteStoryUser}
           onShowToast={showToast}
         />
       )}
@@ -4775,6 +4891,50 @@ export default function App() {
             void handleSignOut();
           }}
         />
+      )}
+
+      {/* Floating One-Tap Redial Prompt */}
+      {lastEndedCall && route !== 'call' && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="skynet-toast-in fixed bottom-24 lg:bottom-8 left-1/2 -translate-x-1/2 z-[59] w-[calc(100%-2rem)] max-w-[380px] rounded-[22px] bg-surface-elevated border border-outline-variant shadow-2xl px-4 py-3 flex items-center gap-3"
+        >
+          <span className="w-9 h-9 rounded-full bg-primary/15 border border-primary/40 text-primary flex items-center justify-center shrink-0">
+            {lastEndedCall.mode === 'video' ? (
+              <Video className="w-4 h-4" />
+            ) : (
+              <Phone className="w-4 h-4" />
+            )}
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-[13px] font-semibold text-white truncate">
+              {lastEndedCall.name}
+            </p>
+            <p className="text-[11px] text-on-surface-variant truncate">
+              {lastEndedCall.outcomeLabel}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const target = lastEndedCall;
+              setLastEndedCall(null);
+              handleStartCall(target.mode, target.peerUid);
+            }}
+            className="px-3.5 py-2 rounded-full bg-primary hover:bg-primary-hover text-white text-[12px] font-semibold shrink-0 active:scale-95 transition-all cursor-pointer"
+          >
+            Geri Ara
+          </button>
+          <button
+            type="button"
+            onClick={() => setLastEndedCall(null)}
+            aria-label="Kapat"
+            className="w-8 h-8 rounded-full bg-surface-container border border-outline-variant text-on-surface-variant hover:text-white flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
       )}
 
       {/* Toast Notification */}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Archive, Eye, MapPin, Pause, Play, Send, Sparkles, Star, Trash2, X } from 'lucide-react';
+import { Archive, Bell, BellOff, Eye, Heart, MapPin, Pause, Play, Send, Sparkles, Star, Trash2, X } from 'lucide-react';
 import type { StoryItem, StoryUser } from '../../types';
 import { SafeImage } from '../SkyNetLogo';
 
@@ -25,6 +25,8 @@ interface StoryViewerModalProps {
   onDeleteStory?: (storyId: string) => void;
   onToggleHighlight?: (storyId: string, isHighlight: boolean, title?: string) => void;
   onArchiveStory?: (storyId: string) => void;
+  mutedStoryUsers?: string[];
+  onToggleMuteUser?: (slug: string) => void;
   onShowToast: (msg: string) => void;
 }
 
@@ -46,6 +48,8 @@ export function StoryViewerModal({
   onDeleteStory,
   onToggleHighlight,
   onArchiveStory,
+  mutedStoryUsers = [],
+  onToggleMuteUser,
   onShowToast,
 }: StoryViewerModalProps) {
   const [userIdx, setUserIdx] = useState(() =>
@@ -60,6 +64,7 @@ export function StoryViewerModal({
   const [inputFocused, setInputFocused] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [viewersOpen, setViewersOpen] = useState(false);
+  const [viewersTab, setViewersTab] = useState<'viewers' | 'reactions'>('viewers');
   const [highlightSheetOpen, setHighlightSheetOpen] = useState(false);
   const [highlightTitleDraft, setHighlightTitleDraft] = useState('');
   const isPaused = manualPause || inputFocused || deleteConfirmOpen || viewersOpen || highlightSheetOpen;
@@ -470,6 +475,28 @@ export function StoryViewerModal({
                   <Archive className="w-[16px] h-[16px]" />
                 </button>
               )}
+              {!currentUser.isSelf && onToggleMuteUser && (() => {
+                const isUserMuted = mutedStoryUsers.includes(currentUser.slug);
+                return (
+                  <button
+                    type="button"
+                    onClick={() => onToggleMuteUser(currentUser.slug)}
+                    aria-label={isUserMuted ? 'Hikaye sesini aç' : 'Hikayelerini sessize al'}
+                    title={isUserMuted ? 'Hikayeleri sessizden çıkar' : 'Hikayelerini sessize al'}
+                    className={`w-9 h-9 rounded-full backdrop-blur-sm flex items-center justify-center active:scale-95 transition-all cursor-pointer ${
+                      isUserMuted
+                        ? 'bg-primary/80 text-white hover:bg-primary'
+                        : 'bg-black/45 text-white hover:bg-white/20'
+                    }`}
+                  >
+                    {isUserMuted ? (
+                      <BellOff className="w-[16px] h-[16px]" />
+                    ) : (
+                      <Bell className="w-[16px] h-[16px]" />
+                    )}
+                  </button>
+                );
+              })()}
               {currentUser.isSelf && onDeleteStory && (
                 <button
                   type="button"
@@ -616,7 +643,7 @@ export function StoryViewerModal({
           )}
         </div>
 
-        {/* Viewers Sheet for Self Stories */}
+        {/* Viewers & Reactions Sheet for Self Stories */}
         {viewersOpen && currentUser.isSelf && (() => {
           const viewerUids = (currentItem.viewerIds ?? []).filter((id) => id !== currentUid);
           const dirMap = new Map(viewerDirectory.map((d) => [d.uid, d]));
@@ -624,55 +651,88 @@ export function StoryViewerModal({
           if (currentItem.reactionUsers) {
             Object.entries(currentItem.reactionUsers).forEach(([emoji, list]) => {
               list.forEach((uidVal) => {
+                if (uidVal === currentUid) return;
                 const prev = reactionByUser.get(uidVal) ?? [];
                 reactionByUser.set(uidVal, [...prev, emoji]);
               });
             });
           }
+          const reactorRows = Array.from(reactionByUser.entries()).map(([uidVal, emojis]) => ({
+            uid: uidVal,
+            emojis,
+          }));
+          const activeRows =
+            viewersTab === 'viewers'
+              ? viewerUids.map((uidVal) => ({
+                  uid: uidVal,
+                  emojis: reactionByUser.get(uidVal) ?? [],
+                }))
+              : reactorRows;
           return (
             <div
               role="dialog"
               aria-modal="true"
-              aria-label="Hikaye görüntüleyenler"
+              aria-label="Hikaye görüntüleyenler ve tepkiler"
               onClick={(e) => {
                 if (e.target === e.currentTarget) setViewersOpen(false);
               }}
               className="skynet-backdrop-in absolute inset-0 z-40 bg-black/70 backdrop-blur-sm flex items-end"
             >
-              <div className="skynet-sheet-up w-full max-h-[65%] rounded-t-[28px] bg-surface-elevated border-t border-outline-variant p-5 flex flex-col gap-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Eye className="w-4 h-4 text-primary" />
-                    <h3 className="text-[15px] font-semibold text-white">
-                      Görüntüleyenler ({viewerUids.length})
-                    </h3>
+              <div className="skynet-sheet-up w-full max-h-[68%] rounded-t-[28px] bg-surface-elevated border-t border-outline-variant p-5 flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 bg-surface-container border border-outline-variant rounded-full p-1">
+                    <button
+                      type="button"
+                      onClick={() => setViewersTab('viewers')}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-semibold transition-all cursor-pointer tabular-nums ${
+                        viewersTab === 'viewers'
+                          ? 'bg-primary text-white'
+                          : 'text-on-surface-variant hover:text-white'
+                      }`}
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Görüntüleyenler ({viewerUids.length})</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setViewersTab('reactions')}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-semibold transition-all cursor-pointer tabular-nums ${
+                        viewersTab === 'reactions'
+                          ? 'bg-primary text-white'
+                          : 'text-on-surface-variant hover:text-white'
+                      }`}
+                    >
+                      <Heart className="w-3.5 h-3.5" />
+                      <span>Tepkiler ({reactorRows.length})</span>
+                    </button>
                   </div>
                   <button
                     type="button"
                     onClick={() => setViewersOpen(false)}
                     aria-label="Kapat"
-                    className="w-8 h-8 rounded-full bg-surface-container border border-outline-variant flex items-center justify-center text-on-surface-variant hover:text-white cursor-pointer"
+                    className="w-8 h-8 rounded-full bg-surface-container border border-outline-variant flex items-center justify-center text-on-surface-variant hover:text-white cursor-pointer shrink-0"
                   >
                     <X className="w-4 h-4" />
                   </button>
                 </div>
-                {viewerUids.length === 0 ? (
+                {activeRows.length === 0 ? (
                   <p className="text-[13px] text-on-surface-variant py-6 text-center">
-                    Bu hikayeyi henüz kimse görüntülemedi.
+                    {viewersTab === 'viewers'
+                      ? 'Bu hikayeyi henüz kimse görüntülemedi.'
+                      : 'Bu hikayeye henüz tepki verilmedi.'}
                   </p>
                 ) : (
                   <div className="flex flex-col gap-2 overflow-y-auto pr-1">
-                    {viewerUids.map((viewerId) => {
-                      const info = dirMap.get(viewerId);
-                      const emojis = reactionByUser.get(viewerId) ?? [];
+                    {activeRows.map(({ uid: rowUid, emojis }) => {
+                      const info = dirMap.get(rowUid);
                       return (
                         <button
-                          key={viewerId}
+                          key={rowUid}
                           type="button"
                           onClick={() => {
                             setViewersOpen(false);
                             onClose();
-                            onOpenProfile(viewerId, false);
+                            onOpenProfile(rowUid, false);
                           }}
                           className="flex items-center gap-3 p-2.5 rounded-[18px] bg-surface-container border border-outline-variant hover:border-primary text-left cursor-pointer"
                         >

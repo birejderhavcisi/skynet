@@ -4,9 +4,12 @@ import {
   STORY_TTL_MS,
   applyPollVote,
   buildLocationMapUrl,
+  classifyCallQuality,
   computeDmReadStatus,
+  doesTextMentionHandle,
   formatDisappearingLabel,
   generateInviteCode,
+  getMentionQueryAtCursor,
   getMessageDateLabel,
   getMyReactionsFromMap,
   isMessageExpired,
@@ -314,6 +317,30 @@ test('getRoomMessageReaders excludes sender and returns only members whose lastR
   );
   assert.deepEqual(getRoomMessageReaders(members, undefined, 'me'), []);
 });
+
+test('getMentionQueryAtCursor detects active @mention tokens cleanly', () => {
+  assert.deepEqual(getMentionQueryAtCursor('Selam @ya', 9), { query: 'ya', start: 6, end: 9 });
+  assert.deepEqual(getMentionQueryAtCursor('@', 1), { query: '', start: 0, end: 1 });
+  assert.equal(getMentionQueryAtCursor('mail@example.com', 16), null);
+  assert.equal(getMentionQueryAtCursor('Selam @ali nasılsın', 19), null);
+});
+
+test('doesTextMentionHandle matches @handle boundaries case-insensitively', () => {
+  assert.equal(doesTextMentionHandle('Hey @Yavuz bakabilir misin?', '@yavuz'), true);
+  assert.equal(doesTextMentionHandle('@yavuz_2 selam', 'yavuz'), false);
+  assert.equal(doesTextMentionHandle('Normal mesaj', '@yavuz'), false);
+  assert.equal(doesTextMentionHandle('Bana @yavuz, yaz!', '@Yavuz'), true);
+});
+
+test('classifyCallQuality classifies RTT and packet loss thresholds accurately', () => {
+  assert.equal(classifyCallQuality(42, 0.2), 'good');
+  assert.equal(classifyCallQuality(190, 0.5), 'fair');
+  assert.equal(classifyCallQuality(60, 3.5), 'fair');
+  assert.equal(classifyCallQuality(420, 1), 'poor');
+  assert.equal(classifyCallQuality(50, 9.2), 'poor');
+  assert.equal(classifyCallQuality(null, null), 'good');
+});
+
 
 
 

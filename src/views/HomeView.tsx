@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  BellOff,
   Check,
   CheckCheck,
   Pin,
@@ -48,6 +49,7 @@ interface HomeViewProps {
   onStartCloudChat?: (person: CloudDirectoryUser) => void;
   readReceiptsEnabled?: boolean;
   currentUid?: string | null;
+  mutedStoryUsers?: string[];
 }
 
 type HomeFilter = 'all' | 'rooms' | 'chats' | 'unread';
@@ -81,6 +83,7 @@ export function HomeView({
   onStartCloudChat,
   readReceiptsEnabled = true,
   currentUid,
+  mutedStoryUsers = [],
 }: HomeViewProps) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<HomeFilter>('all');
@@ -147,7 +150,10 @@ export function HomeView({
     })
     .slice(0, 4);
 
-  const displayStories = stories.filter((s) => !s.isSelf);
+  const mutedStorySet = new Set(mutedStoryUsers);
+  const displayStories = stories
+    .filter((s) => !s.isSelf)
+    .sort((a, b) => Number(mutedStorySet.has(a.slug)) - Number(mutedStorySet.has(b.slug)));
   const matchingCloudUsers =
     q.length >= 2
       ? cloudUsers.filter(
@@ -320,8 +326,9 @@ export function HomeView({
               {/* Friend Stories */}
               {displayStories.map((story) => {
                 const actualIndex = stories.findIndex((s) => s.id === story.id);
+                const isMutedUser = mutedStorySet.has(story.slug);
                 const hasUnseen = hasUnseenStoryItems(story.items, seenStoryIds, currentUid);
-                const seen = !hasUnseen;
+                const seen = !hasUnseen || isMutedUser;
                 const firstUnseenIdx = getFirstUnseenStoryIndex(story.items, seenStoryIds, currentUid);
                 const isCloseFriends = story.items.some((it) => it.audience === 'close_friends');
                 return (
@@ -329,25 +336,35 @@ export function HomeView({
                     key={story.id}
                     type="button"
                     onClick={() => onOpenStory(actualIndex, firstUnseenIdx)}
-                    className="flex flex-col items-center gap-1.5 shrink-0 transition-transform hover:scale-105 active:scale-95 cursor-pointer"
+                    aria-label={isMutedUser ? `${story.name} (sessizde)` : story.name}
+                    className={`flex flex-col items-center gap-1.5 shrink-0 transition-transform hover:scale-105 active:scale-95 cursor-pointer ${
+                      isMutedUser ? 'opacity-55' : ''
+                    }`}
                   >
-                    <span
-                      className={`w-14 h-14 rounded-full p-[2.5px] transition-all ${
-                        seen
-                          ? 'bg-outline-variant'
-                          : isCloseFriends
-                            ? 'bg-gradient-to-tr from-emerald-600 via-emerald-400 to-lime-300 shadow-[0_0_12px_rgba(52,211,153,0.38)]'
-                            : 'bg-gradient-to-tr from-[#7A0033] via-primary to-[#FF66A3] shadow-[0_0_12px_rgba(255,0,102,0.32)]'
-                      }`}
-                    >
-                      <span className="block w-full h-full rounded-full p-[2px] bg-background overflow-hidden">
-                        <SafeImage
-                          src={story.avatar}
-                          alt={story.name}
-                          fallbackLabel={story.name}
-                          className="w-full h-full rounded-full object-cover"
-                        />
+                    <span className="relative">
+                      <span
+                        className={`block w-14 h-14 rounded-full p-[2.5px] transition-all ${
+                          seen
+                            ? 'bg-outline-variant'
+                            : isCloseFriends
+                              ? 'bg-gradient-to-tr from-emerald-600 via-emerald-400 to-lime-300 shadow-[0_0_12px_rgba(52,211,153,0.38)]'
+                              : 'bg-gradient-to-tr from-[#7A0033] via-primary to-[#FF66A3] shadow-[0_0_12px_rgba(255,0,102,0.32)]'
+                        }`}
+                      >
+                        <span className="block w-full h-full rounded-full p-[2px] bg-background overflow-hidden">
+                          <SafeImage
+                            src={story.avatar}
+                            alt={story.name}
+                            fallbackLabel={story.name}
+                            className="w-full h-full rounded-full object-cover"
+                          />
+                        </span>
                       </span>
+                      {isMutedUser && (
+                        <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-surface-container border border-background flex items-center justify-center text-on-surface-variant">
+                          <BellOff className="w-2.5 h-2.5" />
+                        </span>
+                      )}
                     </span>
                     <span
                       className={`text-[12px] ${

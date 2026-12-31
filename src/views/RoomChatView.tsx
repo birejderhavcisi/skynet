@@ -17,6 +17,7 @@ import {
   FileText,
   Forward,
   Hash,
+  Heart,
   Image as ImageIcon,
   KeyRound,
   Link2,
@@ -60,6 +61,10 @@ import type { CloudDirectoryUser } from '../components/modals/NewChatModal';
 import { EmojiPickerPopover } from '../components/EmojiPickerPopover';
 import { HighlightText } from '../components/HighlightText';
 import { LinkPreviewCard } from '../components/LinkPreviewCard';
+import {
+  MentionAutocomplete,
+  getFilteredMentionUsers,
+} from '../components/MentionAutocomplete';
 import { MediaAlbumBubble } from '../components/MediaAlbumBubble';
 import { RichMessageText } from '../components/RichMessageText';
 import { SwipeToReplyBubble } from '../components/SwipeToReplyBubble';
@@ -73,12 +78,13 @@ import { RoomIcon, SafeImage } from '../components/SkyNetLogo';
 import { VoiceMessagePlayer } from '../components/VoiceMessagePlayer';
 import {
   buildLocationMapUrl,
+  getMentionQueryAtCursor,
   getMessageDateLabel,
   getRoomMessageReaders,
   isPeerBlocked,
   isSameCalendarDay,
 } from '../utils/chatLogic';
-import { getDraft, setDraft } from '../utils/preferences';
+import { getDraft, setDraft, type RoomNotifyMode } from '../utils/preferences';
 import {
   MAX_DOC_BYTES,
   MAX_DOC_DATA_CHARS,
@@ -134,6 +140,8 @@ interface RoomChatViewProps {
   isOwner?: boolean;
   muted?: boolean;
   onToggleMute?: () => void;
+  notifyMode?: RoomNotifyMode;
+  onChangeNotifyMode?: (mode: RoomNotifyMode) => void;
   onUpdateRoom?: (
     roomId: string,
     patch: {
@@ -214,6 +222,8 @@ export function RoomChatView({
   isOwner = false,
   muted = false,
   onToggleMute,
+  notifyMode,
+  onChangeNotifyMode,
   onUpdateRoom,
   onDeleteRoom,
   hasMoreMessages = false,
@@ -371,28 +381,22 @@ export function RoomChatView({
     }
   };
 
-  const mentionMatch = text.match(/(?:^|\s)@([a-zA-Z0-9_.-]{0,20})$/);
-  const mentionCandidates = mentionMatch
-    ? cloudUsers
-        .filter((u) => {
-          const q = mentionMatch[1].toLowerCase();
-          return (
-            !q ||
-            u.handle.toLowerCase().includes(q) ||
-            u.name.toLowerCase().includes(q)
-          );
-        })
-        .slice(0, 5)
+  const [cursorPos, setCursorPos] = useState(0);
+  const [mentionIdx, setMentionIdx] = useState(0);
+  const [mentionDismissedToken, setMentionDismissedToken] = useState<string | null>(null);
+  const [heartBurstMsgId, setHeartBurstMsgId] = useState<string | null>(null);
+
+  const mentionToken = getMentionQueryAtCursor(text, cursorPos);
+  const mentionTokenKey = mentionToken ? `${mentionToken.start}:${mentionToken.query}` : null;
+  const activeMentionToken =
+    mentionToken && mentionTokenKey !== mentionDismissedToken ? mentionToken : null;
+  const mentionCandidates = activeMentionToken
+    ? getFilteredMentionUsers(cloudUsers, activeMentionToken.query, currentUid)
     : [];
 
-  const insertMention = (handle: string) => {
-    const cleanHandle = handle.startsWith('@') ? handle : `@${handle}`;
-    const next = text.replace(/(^|\s)@([a-zA-Z0-9_.-]{0,20})$/, `$1${cleanHandle} `);
-    setText(next);
-    setDraft(draftKey, next);
-    onDraftChange?.(draftKey, next);
-    textareaRef.current?.focus();
-  };
+  useEffect(() => {
+    setMentionIdx(0);
+  }, [activeMentionToken?.query]);
 
   const listRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -403,12 +407,65 @@ export function RoomChatView({
   const typingStopTimerRef = useRef<number | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
+  const heartBurstTimerRef = useRef<number | null>(null);
+  const lastTapRef = useRef<{ msgId: string; at: number }>({ msgId: '', at: 0 });
+  const touchMovedRef = useRef(false);
   const hasInitialScrollRef = useRef(false);
   const isNearBottomRef = useRef(true);
   const seenMsgIdsRef = useRef<Set<string>>(new Set());
   const animatedMsgIdsRef = useRef<Set<string>>(new Set());
   const onTypingChangeRef = useRef(onTypingChange);
   onTypingChangeRef.current = onTypingChange;
+
+  useEffect(() => {
+    return () => {
+      if (heartBurstTimerRef.current) window.clearTimeout(heartBurstTimerRef.current);
+    };
+  }, []);
+
+  const insertMentionUser = (user: CloudDirectoryUser) => {
+    if (!activeMentionToken) return;
+    const cleanHandle = user.handle.startsWith('@') ? user.handle : `@${user.handle}`;
+    const next =
+      text.slice(0, activeMentionToken.start) +
+      `${cleanHandle} ` +
+      text.slice(activeMentionToken.end);
+    const nextCursor = activeMentionToken.start + cleanHandle.length + 1;
+    setText(next);
+    setDraft(draftKey, next);
+    onDraftChange?.(draftKey, next);
+    setCursorPos(nextCursor);
+    setMentionDismissedToken(null);
+    setMentionIdx(0);
+    window.requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(nextCursor, nextCursor);
+      }
+    });
+  };
+
+  const triggerQuickHeart = (msg: ChatMessage, target: EventTarget | null) => {
+    if (!onToggleEmojiReaction || editingId === msg.id) return;
+    if (
+      target instanceof Element &&
+      target.closest('button, a, input, textarea, [role="button"]')
+    ) {
+      return;
+    }
+    const alreadyLiked = Boolean(
+      currentUid && msg.reactionUsers?.['❤️']?.includes(currentUid)
+    );
+    if (!alreadyLiked) {
+      onToggleEmojiReaction(room.id, msg.id, '❤️');
+    }
+    setHeartBurstMsgId(msg.id);
+    if (heartBurstTimerRef.current) window.clearTimeout(heartBurstTimerRef.current);
+    heartBurstTimerRef.current = window.setTimeout(() => {
+      setHeartBurstMsgId((cur) => (cur === msg.id ? null : cur));
+    }, 700);
+  };
 
   const {
     isRecording,
@@ -1335,15 +1392,40 @@ export function RoomChatView({
                     e.preventDefault();
                     setMenuMessage(msg);
                   }}
-                  onTouchStart={() => startLongPress(msg)}
-                  onTouchEnd={clearLongPress}
-                  onTouchMove={clearLongPress}
-                  className={`flex flex-col gap-1 group rounded-[22px] transition-all duration-200 ${
+                  onDoubleClick={(e) => triggerQuickHeart(msg, e.target)}
+                  onTouchStart={() => {
+                    touchMovedRef.current = false;
+                    startLongPress(msg);
+                  }}
+                  onTouchEnd={(e) => {
+                    clearLongPress();
+                    if (touchMovedRef.current) return;
+                    const now = Date.now();
+                    if (lastTapRef.current.msgId === msg.id && now - lastTapRef.current.at < 320) {
+                      lastTapRef.current = { msgId: '', at: 0 };
+                      triggerQuickHeart(msg, e.target);
+                    } else {
+                      lastTapRef.current = { msgId: msg.id, at: now };
+                    }
+                  }}
+                  onTouchMove={() => {
+                    touchMovedRef.current = true;
+                    clearLongPress();
+                  }}
+                  className={`relative flex flex-col gap-1 group rounded-[22px] transition-all duration-200 ${
                     shouldAnimate ? (isMe ? 'skynet-msg-out' : 'skynet-msg-in') : ''
                   } ${
                     isMe ? 'items-end' : 'items-start'
                   } ${isHighlighted ? 'bg-primary/10 ring-1 ring-primary/40 p-1.5 -m-1.5' : ''}`}
                 >
+                  {heartBurstMsgId === msg.id && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 flex items-center justify-center"
+                    >
+                      <Heart className="w-10 h-10 text-primary fill-primary drop-shadow-[0_4px_16px_rgba(255,0,102,0.65)] animate-ping" />
+                    </span>
+                  )}
                   <div
                     className={`flex items-end gap-2 max-w-[86%] sm:max-w-[72%] ${
                       isMe ? 'flex-row-reverse' : 'flex-row'
@@ -1916,30 +1998,16 @@ export function RoomChatView({
             </div>
           ) : (
             <div className="relative">
-              {mentionCandidates.length > 0 && (
-                <div
-                  role="listbox"
-                  aria-label="Üye etiketle"
-                  className="skynet-dropdown-in absolute bottom-full left-0 right-0 mb-2 z-40 rounded-[20px] bg-surface-elevated border border-outline-variant shadow-2xl p-1.5 flex flex-col gap-0.5 max-h-[220px] overflow-y-auto no-scrollbar"
-                >
-                  {mentionCandidates.map((u) => (
-                    <button
-                      key={u.uid}
-                      type="button"
-                      onClick={() => insertMention(u.handle)}
-                      className="flex items-center gap-2.5 px-3 py-2 rounded-[14px] hover:bg-surface-container text-left transition-colors cursor-pointer"
-                    >
-                      <SafeImage
-                        src={u.avatar}
-                        alt={u.name}
-                        fallbackLabel={u.name}
-                        className="w-7 h-7 rounded-full object-cover shrink-0"
-                      />
-                      <span className="text-[13px] font-medium text-white truncate">{u.name}</span>
-                      <span className="text-[12px] text-primary truncate">{u.handle}</span>
-                    </button>
-                  ))}
-                </div>
+              {activeMentionToken && mentionCandidates.length > 0 && !emojiOpen && (
+                <MentionAutocomplete
+                  query={activeMentionToken.query}
+                  users={cloudUsers}
+                  currentUid={currentUid}
+                  activeIndex={Math.min(mentionIdx, mentionCandidates.length - 1)}
+                  onHoverIndex={setMentionIdx}
+                  onSelect={insertMentionUser}
+                  onClose={() => setMentionDismissedToken(mentionTokenKey)}
+                />
               )}
               {emojiOpen && (
                 <EmojiPickerPopover
@@ -1947,6 +2015,7 @@ export function RoomChatView({
                   onSelect={(emoji) => {
                     const next = text + emoji;
                     setText(next);
+                    setCursorPos(next.length);
                     setDraft(draftKey, next);
                     onDraftChange?.(draftKey, next);
                     notifyTyping(next);
@@ -1994,12 +2063,40 @@ export function RoomChatView({
                   onChange={(e) => {
                     const val = e.target.value;
                     setText(val);
+                    setCursorPos(e.target.selectionStart ?? val.length);
+                    setMentionDismissedToken(null);
                     setDraft(draftKey, val);
                     onDraftChange?.(draftKey, val);
                     notifyTyping(val);
                   }}
+                  onClick={(e) => setCursorPos(e.currentTarget.selectionStart ?? text.length)}
+                  onKeyUp={(e) => setCursorPos(e.currentTarget.selectionStart ?? text.length)}
                   onBlur={emitTypingStop}
                   onKeyDown={(e) => {
+                    if (activeMentionToken && mentionCandidates.length > 0 && !emojiOpen) {
+                      if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        setMentionIdx((i) => (i + 1) % mentionCandidates.length);
+                        return;
+                      }
+                      if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        setMentionIdx((i) => (i - 1 + mentionCandidates.length) % mentionCandidates.length);
+                        return;
+                      }
+                      if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
+                        e.preventDefault();
+                        const chosen =
+                          mentionCandidates[Math.min(mentionIdx, mentionCandidates.length - 1)];
+                        if (chosen) insertMentionUser(chosen);
+                        return;
+                      }
+                      if (e.key === 'Escape') {
+                        e.preventDefault();
+                        setMentionDismissedToken(mentionTokenKey);
+                        return;
+                      }
+                    }
                     if (e.key === 'Enter' && !e.shiftKey) {
                       e.preventDefault();
                       submitText();
@@ -2559,24 +2656,62 @@ export function RoomChatView({
               </div>
             )}
 
-            {/* Mute Toggle */}
-            <button
-              type="button"
-              onClick={() => onToggleMute?.()}
-              className="flex items-center justify-between p-3.5 rounded-[18px] bg-surface-container border border-outline-variant hover:border-outline transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-3 text-[14px] text-white">
-                {muted ? (
-                  <BellOff className="w-4 h-4 text-primary" />
-                ) : (
-                  <Bell className="w-4 h-4 text-on-surface-variant" />
-                )}
-                <span>Oda Bildirimleri</span>
-              </span>
-              <span className="text-[12px] text-on-surface-variant">
-                {muted ? 'Sessizde' : 'Açık'}
-              </span>
-            </button>
+            {/* Room Notification Mode */}
+            <div className="flex flex-col gap-2.5 p-3.5 rounded-[18px] bg-surface-container border border-outline-variant">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2.5 text-[14px] text-white">
+                  {(notifyMode ?? (muted ? 'muted' : 'all')) === 'muted' ? (
+                    <BellOff className="w-4 h-4 text-primary" />
+                  ) : (
+                    <Bell className="w-4 h-4 text-on-surface-variant" />
+                  )}
+                  <span>Oda Bildirimleri</span>
+                </span>
+                <span className="text-[11px] text-on-surface-variant">
+                  {(notifyMode ?? (muted ? 'muted' : 'all')) === 'mentions'
+                    ? 'Sadece @etiket'
+                    : (notifyMode ?? (muted ? 'muted' : 'all')) === 'muted'
+                      ? 'Sessizde'
+                      : 'Tümü açık'}
+                </span>
+              </div>
+              <div
+                role="radiogroup"
+                aria-label="Oda bildirim tercihi"
+                className="grid grid-cols-3 gap-1 p-1 rounded-full bg-surface-elevated border border-outline-variant/70"
+              >
+                {([
+                  { id: 'all', label: 'Tümü' },
+                  { id: 'mentions', label: 'Sadece @Etiket' },
+                  { id: 'muted', label: 'Sessiz' },
+                ] as { id: RoomNotifyMode; label: string }[]).map((opt) => {
+                  const activeMode = notifyMode ?? (muted ? 'muted' : 'all');
+                  const selected = activeMode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => {
+                        if (onChangeNotifyMode) {
+                          onChangeNotifyMode(opt.id);
+                        } else if (onToggleMute) {
+                          if ((opt.id === 'muted') !== muted) onToggleMute();
+                        }
+                      }}
+                      className={`py-1.5 px-2 rounded-full text-[11px] font-semibold transition-all cursor-pointer truncate ${
+                        selected
+                          ? 'bg-primary text-white'
+                          : 'text-on-surface-variant hover:text-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
             <div className="flex flex-col gap-2">
               <button

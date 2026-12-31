@@ -204,3 +204,73 @@ export function clearPinLock(): void {
   }
 }
 
+export type RoomNotifyMode = 'all' | 'mentions' | 'muted';
+
+const ROOM_NOTIFY_KEY = 'skynet_room_notify_modes_v1';
+const MUTED_STORIES_KEY = 'skynet_muted_story_users_v1';
+
+export function readAllRoomNotifyModes(): Record<string, RoomNotifyMode> {
+  try {
+    const raw = window.localStorage.getItem(ROOM_NOTIFY_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed && typeof parsed === 'object') {
+      const out: Record<string, RoomNotifyMode> = {};
+      for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+        if (v === 'all' || v === 'mentions' || v === 'muted') out[k] = v;
+      }
+      return out;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return {};
+}
+
+export function getRoomNotifyMode(roomId: string): RoomNotifyMode {
+  return readAllRoomNotifyModes()[roomId] || 'all';
+}
+
+export function setRoomNotifyMode(roomId: string, mode: RoomNotifyMode): Record<string, RoomNotifyMode> {
+  const next = { ...readAllRoomNotifyModes() };
+  if (mode === 'all') {
+    delete next[roomId];
+  } else {
+    next[roomId] = mode;
+  }
+  try {
+    window.localStorage.setItem(ROOM_NOTIFY_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+  return next;
+}
+
+export function getMutedStoryUsers(): string[] {
+  try {
+    const raw = window.localStorage.getItem(MUTED_STORIES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (Array.isArray(parsed)) {
+      return parsed.filter((x): x is string => typeof x === 'string' && x.length > 0);
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return [];
+}
+
+export function toggleMutedStoryUser(slug: string): string[] {
+  const current = getMutedStoryUsers();
+  const next = current.includes(slug)
+    ? current.filter((x) => x !== slug)
+    : [...current, slug];
+  try {
+    window.localStorage.setItem(MUTED_STORIES_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+  return next;
+}
+
+
