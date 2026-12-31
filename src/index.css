@@ -336,6 +336,73 @@
   animation: callRing 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
+@keyframes skynetLockShake {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  18% {
+    transform: translate3d(-8px, 0, 0);
+  }
+  38% {
+    transform: translate3d(8px, 0, 0);
+  }
+  58% {
+    transform: translate3d(-5px, 0, 0);
+  }
+  78% {
+    transform: translate3d(4px, 0, 0);
+  }
+}
+
+.skynet-lock-shake {
+  animation: skynetLockShake 420ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@keyframes skynetLockMorph {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.skynet-lock-morph {
+  animation: skynetLockMorph 380ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+@keyframes skynetLockIconSwap {
+  from {
+    opacity: 0;
+    transform: scale(0.75) rotate(-10deg);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.skynet-lock-icon-swap {
+  animation: skynetLockIconSwap 300ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+@keyframes skynetBioRing {
+  0% {
+    transform: scale(0.94);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+.skynet-bio-ring {
+  animation: skynetBioRing 1.5s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -352,7 +419,11 @@
   .skynet-dropdown-in,
   .skynet-send-pop,
   .story-float-emoji,
-  .call-pulse-ring {
+  .call-pulse-ring,
+  .skynet-lock-shake,
+  .skynet-lock-morph,
+  .skynet-lock-icon-swap,
+  .skynet-bio-ring {
     animation: none !important;
   }
 }

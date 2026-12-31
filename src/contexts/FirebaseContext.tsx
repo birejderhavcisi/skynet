@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
+  browserPopupRedirectResolver,
   createUserWithEmailAndPassword,
   onAuthStateChanged,
   sendEmailVerification,
@@ -38,8 +39,19 @@ function mapAuthErrorToTurkish(error: unknown, fallback: string): string {
       return 'Bağlantı hatası. İnternetini kontrol et.';
     case 'auth/popup-blocked':
       return 'Tarayıcı açılır pencereyi engelledi. İzin verip tekrar dene.';
+    case 'auth/unauthorized-domain':
+      return 'Bu alan adı Firebase Authentication Yetkili Alan Adları (Authorized domains) listesinde değil.';
+    case 'auth/bad-request':
+      return 'Firebase Auth isteği reddedildi. Identity Toolkit API iznini ve yetkili alan adlarını kontrol et.';
+    case 'auth/invalid-api-key':
+    case 'auth/app-not-authorized':
+      return 'Firebase API anahtarı veya uygulama yetkisi geçersiz. Proje ayarlarını kontrol et.';
+    case 'auth/web-storage-unsupported':
+      return 'Tarayıcı çerez veya depolama erişimini engelledi. Gizli sekme veya üçüncü taraf çerez ayarlarını kontrol et.';
     case 'auth/operation-not-allowed':
-      return 'E-posta/Şifre girişi Firebase konsolunda henüz aktif değil.';
+      return 'Bu giriş yöntemi Firebase konsolunda henüz aktif değil.';
+    case 'auth/internal-error':
+      return 'Firebase kimlik doğrulama servisine erişilemedi. Proje ayarlarını kontrol edip tekrar dene.';
     case 'auth/missing-password':
       return 'Lütfen şifreni gir.';
     default:
@@ -99,7 +111,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
     setAuthError(null);
     setAuthSuccess(null);
     try {
-      const result = await signInWithPopup(auth, googleProvider);
+      const result = await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
       setEmailVerified(Boolean(result.user.emailVerified));
       return result.user;
     } catch (error) {
@@ -109,7 +121,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
           : '';
       if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
         setAuthError(mapAuthErrorToTurkish(error, 'Google ile giriş yapılamadı. Lütfen tekrar dene.'));
-        console.error('Google Sign-In error:', error);
+        console.error(`Google Sign-In error (${code || 'unknown'})`);
       }
       return null;
     } finally {
